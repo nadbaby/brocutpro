@@ -837,10 +837,11 @@ export default function Home() {
     };
 
     const handleSyncBoth = async (e: Event) => {
-      const customEvent = e as CustomEvent<{ rods?: unknown[]; cutLogs?: unknown[]; railStock?: unknown[] }>;
+      const customEvent = e as CustomEvent<{ rods?: unknown[]; cutLogs?: unknown[]; railStock?: unknown[]; replaceCutLogs?: boolean }>;
       const payload: Record<string, unknown> = {};
       if (customEvent.detail?.rods) payload.rods = customEvent.detail.rods;
       if (customEvent.detail?.cutLogs) payload.cutLogs = customEvent.detail.cutLogs;
+      if (customEvent.detail?.replaceCutLogs) payload.replaceCutLogs = true;
       if (customEvent.detail?.railStock) {
         payload.railStock = customEvent.detail.railStock;
       } else if (typeof window !== 'undefined' && (window as any).getGuidedRailStock) {
@@ -5446,6 +5447,222 @@ export default function Home() {
         </div>
       </div>
 
+      {/*  MODAL: EDIT / REVERT CUT LOG ENTRY  */}
+      <div className="modal-overlay hidden" id="editCutLogModalOverlay" role="dialog" aria-modal="true" aria-labelledby="editCutLogModalTitle" style={{ zIndex: 100000 }}>
+        <div className="modal-card" style={{ maxWidth: '640px', width: '95vw', borderRadius: '22px', padding: '1.6rem 1.85rem', background: '#ffffff', boxShadow: '0 25px 50px -12px rgba(0, 0, 0, 0.28)' }}>
+          <div className="modal-header" style={{ marginBottom: '1rem', paddingBottom: '0.75rem', borderBottom: '1px solid #f1f5f9', display: 'flex', alignItems: 'center', justifyContent: 'space-between' }}>
+            <div style={{ display: 'flex', alignItems: 'center', gap: '0.75rem' }}>
+              <div style={{ width: '40px', height: '40px', borderRadius: '12px', background: '#fff7ed', color: '#ea580c', display: 'flex', alignItems: 'center', justifyContent: 'center', flexShrink: 0 }}>
+                <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.2" strokeLinecap="round" strokeLinejoin="round">
+                  <path d="M11 4H4a2 2 0 0 0-2 2v14a2 2 0 0 0 2 2h14a2 2 0 0 0 2-2v-7"></path>
+                  <path d="M18.5 2.5a2.121 2.121 0 0 1 3 3L12 15l-4 1 1-4 9.5-9.5z"></path>
+                </svg>
+              </div>
+              <div>
+                <h3 className="modal-title" id="editCutLogModalTitle" style={{ fontSize: '1.15rem', fontWeight: 800, margin: 0, color: '#0f172a' }}>
+                  Edit or Revert Cut Log
+                </h3>
+                <p style={{ fontSize: '0.8rem', color: '#64748b', margin: '2px 0 0 0' }}>
+                  Update log details or revert the cut to restore original stock
+                </p>
+              </div>
+            </div>
+            <button
+              type="button"
+              className="modal-close-btn"
+              id="btnCloseEditCutLogModal"
+              aria-label="Close dialog"
+              style={{ fontSize: '1.25rem', color: '#64748b', width: '34px', height: '34px', borderRadius: '50%', background: '#f1f5f9', border: 'none', display: 'flex', alignItems: 'center', justifyContent: 'center', cursor: 'pointer' }}
+            >
+              &times;
+            </button>
+          </div>
+
+          <form id="editCutLogForm" style={{ display: 'flex', flexDirection: 'column', gap: '0.9rem' }}>
+            <input type="hidden" id="editCutLogId" />
+            <datalist id="editLogOperatorList">
+              <option value="Dipanshu" />
+              <option value="Bhawna" />
+              <option value="Roshini" />
+              <option value="Suman" />
+              <option value="Rajwant" />
+              <option value="Mamta" />
+            </datalist>
+
+            <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(220px, 1fr))', gap: '0.85rem' }}>
+              <div>
+                <label htmlFor="editLogDateTime" className="field-label" style={{ fontSize: '0.8rem', fontWeight: 700, color: '#334155', marginBottom: '0.3rem', display: 'block' }}>
+                  Date &amp; Time
+                </label>
+                <input type="datetime-local" id="editLogDateTime" className="input-control" style={{ width: '100%', height: '38px', borderRadius: '10px', border: '1px solid #e2e8f0', padding: '0 0.75rem', fontSize: '0.85rem' }} />
+              </div>
+
+              <div>
+                <label htmlFor="editLogRodName" className="field-label" style={{ fontSize: '0.8rem', fontWeight: 700, color: '#334155', marginBottom: '0.3rem', display: 'block' }}>
+                  Rod / Rail Name
+                </label>
+                <input type="text" id="editLogRodName" className="input-control" required style={{ width: '100%', height: '38px', borderRadius: '10px', border: '1px solid #e2e8f0', padding: '0 0.75rem', fontSize: '0.85rem' }} />
+              </div>
+
+              <div>
+                <label htmlFor="editLogDiameter" className="field-label" style={{ fontSize: '0.8rem', fontWeight: 700, color: '#334155', marginBottom: '0.3rem', display: 'block' }}>
+                  Diameter / Pitch (mm)
+                </label>
+                <input type="text" id="editLogDiameter" className="input-control" style={{ width: '100%', height: '38px', borderRadius: '10px', border: '1px solid #e2e8f0', padding: '0 0.75rem', fontSize: '0.85rem' }} />
+              </div>
+
+              <div>
+                <label htmlFor="editLogQuantity" className="field-label" style={{ fontSize: '0.8rem', fontWeight: 700, color: '#334155', marginBottom: '0.3rem', display: 'block' }}>
+                  Pieces Cut (Qty)
+                </label>
+                <input type="number" id="editLogQuantity" min="1" step="1" className="input-control" required style={{ width: '100%', height: '38px', borderRadius: '10px', border: '1px solid #e2e8f0', padding: '0 0.75rem', fontSize: '0.85rem' }} />
+              </div>
+            </div>
+
+            <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(170px, 1fr))', gap: '0.85rem', background: '#f8fafc', padding: '0.85rem', borderRadius: '12px', border: '1px solid #e2e8f0' }}>
+              <div>
+                <label htmlFor="editLogOriginalLen" className="field-label" style={{ fontSize: '0.78rem', fontWeight: 700, color: '#334155', marginBottom: '0.25rem', display: 'block' }}>
+                  Original Length (In)
+                </label>
+                <input type="number" id="editLogOriginalLen" step="any" min="0" className="input-control" required style={{ width: '100%', height: '36px', borderRadius: '8px', border: '1px solid #cbd5e1', padding: '0 0.65rem', fontSize: '0.85rem', background: '#ffffff' }} />
+                <div id="editLogOrigLenHint" style={{ fontSize: '0.7rem', color: '#64748b', marginTop: '3px' }}></div>
+              </div>
+
+              <div>
+                <label htmlFor="editLogCutLen" className="field-label" style={{ fontSize: '0.78rem', fontWeight: 700, color: '#334155', marginBottom: '0.25rem', display: 'block' }}>
+                  Cut Size / pc (In)
+                </label>
+                <input type="number" id="editLogCutLen" step="any" min="0" className="input-control" required style={{ width: '100%', height: '36px', borderRadius: '8px', border: '1px solid #cbd5e1', padding: '0 0.65rem', fontSize: '0.85rem', background: '#ffffff' }} />
+                <div id="editLogCutLenHint" style={{ fontSize: '0.7rem', color: '#64748b', marginTop: '3px' }}></div>
+              </div>
+
+              <div>
+                <label htmlFor="editLogRemainder" className="field-label" style={{ fontSize: '0.78rem', fontWeight: 700, color: '#334155', marginBottom: '0.25rem', display: 'block' }}>
+                  Remainder / Offcut (In)
+                </label>
+                <input type="number" id="editLogRemainder" step="any" min="0" className="input-control" required style={{ width: '100%', height: '36px', borderRadius: '8px', border: '1px solid #cbd5e1', padding: '0 0.65rem', fontSize: '0.85rem', background: '#ffffff' }} />
+                <div id="editLogRemainderHint" style={{ fontSize: '0.7rem', color: '#64748b', marginTop: '3px' }}></div>
+              </div>
+            </div>
+
+            <label style={{ display: 'inline-flex', alignItems: 'center', gap: '0.5rem', fontSize: '0.84rem', fontWeight: 600, color: '#0f172a', cursor: 'pointer', userSelect: 'none' }}>
+              <input type="checkbox" id="editLogRemnantAdded" style={{ width: '16px', height: '16px', accentColor: '#0d9488', cursor: 'pointer' }} />
+              <span>Offcut remnant was added back to stock inventory</span>
+            </label>
+
+            <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(220px, 1fr))', gap: '0.85rem' }}>
+              <div>
+                <label htmlFor="editLogAssignBy" id="editLogAssignByLabel" className="field-label" style={{ fontSize: '0.8rem', fontWeight: 700, color: '#334155', marginBottom: '0.3rem', display: 'block' }}>
+                  Assign By
+                </label>
+                <input type="text" id="editLogAssignBy" list="editLogOperatorList" className="input-control" placeholder="Operator name" style={{ width: '100%', height: '38px', borderRadius: '10px', border: '1px solid #e2e8f0', padding: '0 0.75rem', fontSize: '0.85rem' }} />
+              </div>
+
+              <div>
+                <label htmlFor="editLogAssignTo" className="field-label" style={{ fontSize: '0.8rem', fontWeight: 700, color: '#334155', marginBottom: '0.3rem', display: 'block' }}>
+                  Assign To
+                </label>
+                <input type="text" id="editLogAssignTo" list="editLogOperatorList" className="input-control" placeholder="Operator name" style={{ width: '100%', height: '38px', borderRadius: '10px', border: '1px solid #e2e8f0', padding: '0 0.75rem', fontSize: '0.85rem' }} />
+              </div>
+            </div>
+
+            <div>
+              <label htmlFor="editLogReason" className="field-label" style={{ fontSize: '0.8rem', fontWeight: 700, color: '#334155', marginBottom: '0.3rem', display: 'block' }}>
+                Job Reference / Reason
+              </label>
+              <input type="text" id="editLogReason" className="input-control" placeholder="e.g. Job #1234 or Client Order" style={{ width: '100%', height: '38px', borderRadius: '10px', border: '1px solid #e2e8f0', padding: '0 0.75rem', fontSize: '0.85rem' }} />
+            </div>
+
+            <div style={{ marginTop: '0.5rem', paddingTop: '0.9rem', borderTop: '1px solid #f1f5f9', display: 'flex', alignItems: 'center', justifyContent: 'space-between', flexWrap: 'wrap', gap: '0.65rem' }}>
+              <div style={{ display: 'flex', alignItems: 'center', gap: '0.5rem', flexWrap: 'wrap' }}>
+                <button
+                  type="button"
+                  id="btnRevertCutLog"
+                  title="Undo this cut: restore original stock and remove any offcut created"
+                  style={{
+                    height: '38px',
+                    padding: '0 1rem',
+                    borderRadius: '9999px',
+                    background: '#fff7ed',
+                    border: '1px solid #fed7aa',
+                    color: '#c2410c',
+                    fontWeight: 700,
+                    fontSize: '0.82rem',
+                    display: 'inline-flex',
+                    alignItems: 'center',
+                    gap: '0.4rem',
+                    cursor: 'pointer'
+                  }}
+                >
+                  <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.3" strokeLinecap="round" strokeLinejoin="round">
+                    <path d="M3 7v6h6"></path>
+                    <path d="M21 17a9 9 0 0 0-9-9 9 9 0 0 0-6 2.3L3 13"></path>
+                  </svg>
+                  <span>Revert Cut &amp; Restore Stock</span>
+                </button>
+
+                <button
+                  type="button"
+                  id="btnDeleteCutLogSingle"
+                  title="Delete log entry only without changing stock"
+                  style={{
+                    height: '38px',
+                    padding: '0 0.9rem',
+                    borderRadius: '9999px',
+                    background: '#fef2f2',
+                    border: '1px solid #fecaca',
+                    color: '#dc2626',
+                    fontWeight: 600,
+                    fontSize: '0.8rem',
+                    cursor: 'pointer'
+                  }}
+                >
+                  Delete Log
+                </button>
+              </div>
+
+              <div style={{ display: 'flex', alignItems: 'center', gap: '0.55rem' }}>
+                <button
+                  type="button"
+                  id="btnCancelEditCutLog"
+                  style={{
+                    height: '38px',
+                    padding: '0 1.15rem',
+                    borderRadius: '9999px',
+                    background: '#ffffff',
+                    border: '1px solid #e2e8f0',
+                    color: '#475569',
+                    fontWeight: 600,
+                    fontSize: '0.82rem',
+                    cursor: 'pointer'
+                  }}
+                >
+                  Cancel
+                </button>
+                <button
+                  type="submit"
+                  id="btnSaveEditCutLog"
+                  style={{
+                    height: '38px',
+                    padding: '0 1.35rem',
+                    borderRadius: '9999px',
+                    background: '#0d9488',
+                    border: 'none',
+                    color: '#ffffff',
+                    fontWeight: 700,
+                    fontSize: '0.84rem',
+                    cursor: 'pointer',
+                    boxShadow: '0 2px 6px rgba(13, 148, 136, 0.25)'
+                  }}
+                >
+                  Save Changes
+                </button>
+              </div>
+            </div>
+          </form>
+        </div>
+      </div>
+
       {/*  MODAL: DUPLICATE ROD RESOLUTION PROMPT  */}
       <div className="modal-overlay hidden" id="duplicateModalOverlay" role="dialog" aria-modal="true" aria-labelledby="duplicateModalTitle">
         <div className="modal-card modal-card-sm">
@@ -5485,7 +5702,7 @@ export default function Home() {
       </div>
 
       {/*  MODAL: GENERIC CONFIRMATION DIALOG  */}
-      <div className="modal-overlay hidden" id="confirmModalOverlay" role="dialog" aria-modal="true" aria-labelledby="confirmDialogTitle">
+      <div className="modal-overlay hidden" id="confirmModalOverlay" role="dialog" aria-modal="true" aria-labelledby="confirmDialogTitle" style={{ zIndex: 100020 }}>
         <div className="modal-card modal-card-xs">
           <div className="modal-header">
             <div className="modal-title-group">
@@ -5861,7 +6078,7 @@ export default function Home() {
 
       {/* We load the script with afterInteractive strategy and trigger initialization on load */}
       <Script
-        src="/script.js?v=137"
+        src="/script.js?v=138"
         strategy="afterInteractive"
         onLoad={() => {
           if (window.initVanillaApp) {
@@ -5871,7 +6088,7 @@ export default function Home() {
       />
       {/* Guided Rail Module */}
       <Script
-        src="/guided-rail.js?v=137"
+        src="/guided-rail.js?v=138"
         strategy="afterInteractive"
         onLoad={() => {
           if (window.initGuidedRail) {

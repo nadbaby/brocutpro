@@ -3920,6 +3920,84 @@
       _populateBrandDropdownAndChips();
     }
   };
+  window.revertGuidedRailCutLog = async function(log) {
+    if (!log) return false;
+    const origMm = Number(log.originalLengthMm) || Math.round((Number(log.originalLengthIn) || 0) * 25.4);
+    const remMm = Number(log.remainderMm) || Math.round((Number(log.remainderIn) || 0) * 25.4);
+    let modelName = String(log.modelName || '').trim().toUpperCase();
+    if (!modelName && log.rodName) {
+      const m = String(log.rodName).match(/(HGR|MGN|EGH|HGW|RG|QR)\w*/i);
+      if (m) modelName = m[0].toUpperCase();
+    }
+    const brand = String(log.brand || '').trim().toUpperCase();
+    const barsUsed = Math.max(1, Number(log.rodsUsed) || 1);
+    const now = new Date().toISOString();
+
+    // 1. Remove remnant if it was added to stock
+    if (log.remnantAdded && remMm > 0.1) {
+      let remIdx = _railStock.findIndex(s =>
+        s.modelName.toUpperCase() === modelName &&
+        (!brand || String(s.brand || '').toUpperCase() === brand) &&
+        Math.abs(Number(s.lengthMm) - remMm) < 0.5
+      );
+      if (remIdx === -1) {
+        remIdx = _railStock.findIndex(s =>
+          s.modelName.toUpperCase() === modelName &&
+          Math.abs(Number(s.lengthMm) - remMm) < 0.5
+        );
+      }
+      if (remIdx !== -1) {
+        _railStock[remIdx].quantity = Math.max(0, (Number(_railStock[remIdx].quantity) || 0) - barsUsed);
+        _railStock[remIdx].updatedAt = now;
+        if (_railStock[remIdx].quantity <= 0) {
+          _railStock.splice(remIdx, 1);
+        }
+      }
+    }
+
+    // 2. Restore original rail bar(s)
+    if (origMm > 0 && modelName) {
+      let origIdx = _railStock.findIndex(s =>
+        s.modelName.toUpperCase() === modelName &&
+        (!brand || String(s.brand || '').toUpperCase() === brand) &&
+        Math.abs(Number(s.lengthMm) - origMm) < 0.5
+      );
+      if (origIdx === -1) {
+        origIdx = _railStock.findIndex(s =>
+          s.modelName.toUpperCase() === modelName &&
+          Math.abs(Number(s.lengthMm) - origMm) < 0.5
+        );
+      }
+      if (origIdx !== -1) {
+        _railStock[origIdx].quantity = (Number(_railStock[origIdx].quantity) || 0) + barsUsed;
+        _railStock[origIdx].updatedAt = now;
+      } else {
+        const pitchMm = Number(log.pitchMm || log.diameterMm) || 60;
+        const spec = MODEL_SPECS[modelName] || { railWidthMm: 20, railHeightMm: 20, pitchMm };
+        _railStock.unshift({
+          id: `gr-${modelName.toLowerCase()}-${Math.round(origMm)}-${Date.now()}`,
+          brand: brand || 'HIWIN',
+          modelName,
+          railWidthMm: spec.railWidthMm || 20,
+          railHeightMm: spec.railHeightMm || 20,
+          pitchMm: pitchMm || spec.pitchMm || 60,
+          lengthMm: origMm,
+          quantity: barsUsed,
+          sku: `RAIL-${modelName}-${Math.round(origMm)}MM`,
+          notes: 'Restored from reverted cut log',
+          createdAt: now,
+          updatedAt: now,
+        });
+      }
+    }
+
+    _railStock = _railStock.filter(s => (Number(s.quantity) || 0) > 0 && (Number(s.lengthMm) || 0) > 0);
+    _updateModelsFromDatabase();
+    _renderStockTable();
+    _populateBrandDropdownAndChips();
+    window.dispatchEvent(new CustomEvent('syncRailStockToBackend', { detail: _railStock }));
+    return true;
+  };
   window.loadRailStock = _loadRailStock;
   window._loadRailStock = _loadRailStock;
   window.refreshRailStockData = window.setGuidedRailStock;

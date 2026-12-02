@@ -1577,6 +1577,7 @@
         cutUnit: isMeter ? 'm' : (planUnit || 'in'),
         cutLengthM: isMeter ? (inputLen || Number((cutLen / 39.3701).toFixed(3))) : null,
         quantity: piecesCut,
+        rodsUsed: 1,
         remainderIn: remainder,
         remainderFt: remainder,
         remnantAdded: remainder > 0 && shouldAddRemnants,
@@ -2426,6 +2427,7 @@
       cutLengthIn: cutPieceLen,
       cutLengthFt: cutPieceLen,
       quantity: totalPiecesProduced,
+      rodsUsed: rodsQty,
       remainderIn: remainder,
       remainderFt: remainder,
       remnantAdded: remainder > 0 && shouldAddRemnant,
@@ -3525,6 +3527,8 @@
 
     if (editCutLogModalOverlay) {
       editCutLogModalOverlay.classList.remove('hidden');
+      editCutLogModalOverlay.style.display = 'flex';
+      editCutLogModalOverlay.style.zIndex = '100000';
     }
   }
 
@@ -3532,6 +3536,7 @@
     refreshDomElements();
     if (editCutLogModalOverlay) {
       editCutLogModalOverlay.classList.add('hidden');
+      editCutLogModalOverlay.style.display = 'none';
     }
   }
 
@@ -3614,6 +3619,117 @@
     showToast('Cut log updated successfully', 'success');
   }
 
+  async function handleRevertCutLog(logId) {
+    if (!logId) return;
+    const log = cutLogs.find(l => l.id === logId);
+    if (!log) {
+      showToast('Cut log entry not found', 'warning');
+      return;
+    }
+
+    const isRail = isGuidedRailLog(log);
+    const origLenIn = getLogOrigLength(log);
+    const cutLenIn = getLogCutLength(log);
+    const remLenIn = getLogRemainder(log);
+
+    let unitsToRestore = 1;
+    if (Number(log.rodsUsed) > 0) {
+      unitsToRestore = Number(log.rodsUsed);
+    } else if (!isRail) {
+      const isWholeDeduction = String(log.reason || '').toLowerCase().includes('whole rod deduction') ||
+        (Math.abs(origLenIn - cutLenIn) < 0.05 && remLenIn <= 0.01);
+      if (isWholeDeduction) {
+        unitsToRestore = Math.max(1, Number(log.quantity) || 1);
+      } else if (cutLenIn > 0 && origLenIn > remLenIn) {
+        const pcsPerRod = Math.max(1, Math.round((origLenIn - remLenIn) / cutLenIn));
+        unitsToRestore = Math.max(1, Math.round((Number(log.quantity) || 1) / pcsPerRod));
+      }
+    }
+
+    const origLabel = isRail
+      ? `${log.originalLengthMm || Math.round(origLenIn * 25.4)} mm`
+      : `${formatDisplayLength(origLenIn)} In`;
+    const remLabel = isRail
+      ? `${log.remainderMm || Math.round(remLenIn * 25.4)} mm`
+      : `${formatDisplayLength(remLenIn)} In`;
+
+    const remNote = (log.remnantAdded && (isRail ? (Number(log.remainderMm) > 0.1 || remLenIn > 0.01) : remLenIn > 0.01))
+      ? ` and remove ${unitsToRestore} offcut remnant(s) of ${remLabel}`
+      : '';
+
+    showConfirm(
+      'Revert Cut & Restore Stock?',
+      `This will restore ${unitsToRestore} unit(s) of "${log.rodName || 'Rod'}" (${origLabel})${remNote}, and remove this cut log entry. Both stock and logs will sync to Firebase.`,
+      async () => {
+        if (isRail && typeof window.revertGuidedRailCutLog === 'function') {
+          await window.revertGuidedRailCutLog(log);
+        } else {
+          // 1. Remove remnant if it was added to Chrome Rod stock
+          if (log.remnantAdded && remLenIn > 0.01) {
+            const existingRem = rods.find(r =>
+              r.name.toLowerCase() === String(log.rodName || '').toLowerCase() &&
+              areDiasEqual(r.diameterMm, log.diameterMm) &&
+              Math.abs(getRodLength(r) - remLenIn) < 0.05
+            );
+            if (existingRem) {
+              existingRem.quantity = Math.max(0, (Number(existingRem.quantity) || 0) - unitsToRestore);
+              existingRem.updatedAt = Date.now();
+              if (existingRem.quantity <= 0) {
+                rods = rods.filter(r => r.id !== existingRem.id);
+              }
+            }
+          }
+
+          // 2. Restore original Chrome Rod bar(s)
+          if (origLenIn > 0) {
+            const existingOrig = rods.find(r =>
+              r.name.toLowerCase() === String(log.rodName || '').toLowerCase() &&
+              areDiasEqual(r.diameterMm, log.diameterMm) &&
+              Math.abs(getRodLength(r) - origLenIn) < 0.05
+            );
+            if (existingOrig) {
+              existingOrig.quantity = (Number(existingOrig.quantity) || 0) + unitsToRestore;
+              existingOrig.updatedAt = Date.now();
+            } else {
+              const diaVal = parseDiameterValue(log.diameterMm);
+              rods.unshift({
+                id: 'rod-revert-' + Date.now(),
+                sku: `ROD-${String(diaVal).toUpperCase()}MM-${Math.round(origLenIn)}IN`,
+                name: log.rodName || 'Chrome Rod',
+                category: log.rodName || 'Chrome Rod',
+                diameterMm: diaVal,
+                lengthIn: origLenIn,
+                lengthFt: origLenIn,
+                quantity: unitsToRestore,
+                notes: 'Restored from reverted cut log',
+                createdAt: Date.now(),
+                updatedAt: Date.now()
+              });
+            }
+          }
+
+          saveRodsToStorage();
+        }
+
+        // 3. Remove cut log & sync everything
+        cutLogs = cutLogs.filter(l => l.id !== logId);
+        selectedCutLogIds.delete(logId);
+        saveCutLogsToStorage(true);
+        updateCutLogsBadge();
+        updateDashboard();
+        renderCutLogsTable();
+        closeEditCutLogModal();
+
+        const currentRailStock = (typeof window.getGuidedRailStock === 'function') ? window.getGuidedRailStock() : [];
+        window.dispatchEvent(new CustomEvent('syncBothToBackend', {
+          detail: { rods: rods, cutLogs: cutLogs, railStock: currentRailStock, replaceCutLogs: true }
+        }));
+
+        showToast(`Cut reverted! Restored ${unitsToRestore} unit(s) of ${origLabel} to stock.`, 'success');
+      }
+    );
+  }
+
   function handleDeleteCutLogSingle(logId) {
     if (!logId) return;
     const log = cutLogs.find(l => l.id === logId);
@@ -3631,7 +3747,7 @@
         closeEditCutLogModal();
 
         window.dispatchEvent(new CustomEvent('syncBothToBackend', {
-          detail: { rods: rods, cutLogs: cutLogs }
+          detail: { rods: rods, cutLogs: cutLogs, replaceCutLogs: true }
         }));
 
         showToast('Cut log entry removed successfully', 'info');
@@ -4130,7 +4246,7 @@
         renderCutLogsTable();
         updateSelectedCutLogsUI();
         window.dispatchEvent(new CustomEvent('syncBothToBackend', {
-          detail: { rods: rods, cutLogs: cutLogs }
+          detail: { rods: rods, cutLogs: cutLogs, replaceCutLogs: true }
         }));
         showToast(`All ${modeLabel} cut history logs cleared`, 'info');
       },
@@ -4437,6 +4553,7 @@
       cutLengthIn: currentLen,
       cutLengthFt: currentLen,
       quantity: deductAmount,
+      rodsUsed: deductAmount,
       remainderIn: 0,
       remainderFt: 0,
       remnantAdded: false,
@@ -5323,6 +5440,9 @@
         openEditCutLogModal(logId);
       } else if (target.id === 'btnCloseEditCutLogModal' || target.id === 'btnCancelEditCutLog') {
         closeEditCutLogModal();
+      } else if (target.id === 'btnRevertCutLog' || target.closest('#btnRevertCutLog')) {
+        const logId = editCutLogId ? editCutLogId.value : '';
+        handleRevertCutLog(logId);
       } else if (target.id === 'btnDeleteCutLogSingle' || target.closest('#btnDeleteCutLogSingle')) {
         const logId = editCutLogId ? editCutLogId.value : '';
         handleDeleteCutLogSingle(logId);
