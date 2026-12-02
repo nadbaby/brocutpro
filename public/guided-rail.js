@@ -3921,6 +3921,7 @@
     }
   };
   window.revertGuidedRailCutLog = async function(log) {
+    if (window.rodsyncIsAdmin === false) return false;
     if (!log) return false;
     const origMm = Number(log.originalLengthMm) || Math.round((Number(log.originalLengthIn) || 0) * 25.4);
     const remMm = Number(log.remainderMm) || Math.round((Number(log.remainderIn) || 0) * 25.4);

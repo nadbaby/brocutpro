@@ -3458,7 +3458,20 @@
     }
   }
 
+  function isCurrentUserAdmin() {
+    if (typeof window !== 'undefined' && typeof window.rodsyncIsAdmin === 'boolean') {
+      return window.rodsyncIsAdmin;
+    }
+    const user = (typeof getRodsyncCurrentSessionUser === 'function') ? getRodsyncCurrentSessionUser() : null;
+    const email = String((user && user.email) || '').toLowerCase();
+    return email.includes('dipanshu') || email.includes('admin');
+  }
+
   function openEditCutLogModal(logId) {
+    if (!isCurrentUserAdmin()) {
+      showToast('Permission denied: Only administrators can edit or revert cut logs.', 'warning');
+      return;
+    }
     refreshDomElements();
     if (!logId) return;
     const log = cutLogs.find(l => l.id === logId);
@@ -3543,6 +3556,10 @@
 
   function handleSaveCutLog(e) {
     if (e && typeof e.preventDefault === 'function') e.preventDefault();
+    if (!isCurrentUserAdmin()) {
+      showToast('Permission denied: Only administrators can edit cut logs.', 'warning');
+      return;
+    }
     refreshDomElements();
 
     const logId = editCutLogId ? editCutLogId.value : '';
@@ -3621,6 +3638,10 @@
   }
 
   async function handleRevertCutLog(logId) {
+    if (!isCurrentUserAdmin()) {
+      showToast('Permission denied: Only administrators can revert cut logs.', 'warning');
+      return;
+    }
     if (!logId) return;
     const log = cutLogs.find(l => l.id === logId);
     if (!log) {
@@ -3746,6 +3767,10 @@
   }
 
   function handleDeleteCutLogSingle(logId) {
+    if (!isCurrentUserAdmin()) {
+      showToast('Permission denied: Only administrators can delete cut logs.', 'warning');
+      return;
+    }
     if (!logId) return;
     const log = cutLogs.find(l => l.id === logId);
     const rodName = log ? log.rodName : 'this cut log';
@@ -4056,9 +4081,9 @@
             <button type="button" class="btn-print-slip" data-log-id="${log.id}" title="View & Print Slip" style="width: 32px; height: 32px; border-radius: 8px; background: #e6f7f5; border: none; color: #0d9488; display: inline-flex; align-items: center; justify-content: center; cursor: pointer; transition: all 0.15s ease;">
               <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M1 12s4-8 11-8 11 8 11 8-4 8-11 8-11-8-11-8z"></path><circle cx="12" cy="12" r="3"></circle></svg>
             </button>
-            <button type="button" class="btn-edit-cut-log" data-log-id="${log.id}" title="Edit Cut Log" style="width: 32px; height: 32px; border-radius: 8px; background: #fff7ed; border: none; color: #ea580c; display: inline-flex; align-items: center; justify-content: center; cursor: pointer; transition: all 0.15s ease;">
+            ${isCurrentUserAdmin() ? `<button type="button" class="btn-edit-cut-log" data-log-id="${log.id}" title="Edit or Revert Cut Log (Admin Only)" style="width: 32px; height: 32px; border-radius: 8px; background: #fff7ed; border: none; color: #ea580c; display: inline-flex; align-items: center; justify-content: center; cursor: pointer; transition: all 0.15s ease;">
               <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M11 4H4a2 2 0 0 0-2 2v14a2 2 0 0 0 2 2h14a2 2 0 0 0 2-2v-7"></path><path d="M18.5 2.5a2.121 2.121 0 0 1 3 3L12 15l-4 1 1-4 9.5-9.5z"></path></svg>
-            </button>
+            </button>` : ''}
           </div>
         </td>
       `;
@@ -4120,10 +4145,10 @@
               style="flex:1; font-size:0.8rem; display:flex; align-items:center; justify-content:center; gap:6px;">
               🖨️ Print Slip
             </button>
-            <button class="btn btn-ghost btn-sm btn-edit-cut-log" data-log-id="${log.id}"
-              style="font-size:0.8rem; padding:6px 12px;" title="Edit log">
+            ${isCurrentUserAdmin() ? `<button class="btn btn-ghost btn-sm btn-edit-cut-log" data-log-id="${log.id}"
+              style="font-size:0.8rem; padding:6px 12px;" title="Edit or Revert log (Admin Only)">
               ✏️ Edit
-            </button>
+            </button>` : ''}
           </div>
         `;
         cutLogsCardsContainer.appendChild(card);
