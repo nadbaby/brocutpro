@@ -20,6 +20,7 @@
   // --- STATE ---
   let rods = [];
   let cutLogs = [];
+  const recentlyDeletedCutLogIds = new Set();
   let sortColumn = 'name';
   let sortDirection = 'asc'; // 'asc' | 'desc'
   let pendingDuplicateResolution = null;
@@ -3661,10 +3662,24 @@
       'Revert Cut & Restore Stock?',
       `This will restore ${unitsToRestore} unit(s) of "${log.rodName || 'Rod'}" (${origLabel})${remNote}, and remove this cut log entry. Both stock and logs will sync to Firebase.`,
       async () => {
+        // Mark log ID as deleted immediately so stale snapshots cannot resurrect it
+        recentlyDeletedCutLogIds.add(String(logId));
+        setTimeout(() => recentlyDeletedCutLogIds.delete(String(logId)), 60000);
+
+        // 1. Remove cut log immediately from in-memory list
+        recentlyDeletedCutLogIds.add(String(logId));
+        setTimeout(() => recentlyDeletedCutLogIds.delete(String(logId)), 60000);
+        cutLogs = cutLogs.filter(l => l.id !== logId);
+        selectedCutLogIds.delete(logId);
+        if (typeof window !== 'undefined') {
+          window.__INITIAL_CUT_LOGS__ = cutLogs;
+        }
+
+        // 2. Restore stock (Guided Rail or Chrome Rod)
         if (isRail && typeof window.revertGuidedRailCutLog === 'function') {
           await window.revertGuidedRailCutLog(log);
         } else {
-          // 1. Remove remnant if it was added to Chrome Rod stock
+          // Remove remnant if it was added to Chrome Rod stock
           if (log.remnantAdded && remLenIn > 0.01) {
             const existingRem = rods.find(r =>
               r.name.toLowerCase() === String(log.rodName || '').toLowerCase() &&
@@ -3680,7 +3695,7 @@
             }
           }
 
-          // 2. Restore original Chrome Rod bar(s)
+          // Restore original Chrome Rod bar(s)
           if (origLenIn > 0) {
             const existingOrig = rods.find(r =>
               r.name.toLowerCase() === String(log.rodName || '').toLowerCase() &&
@@ -3708,12 +3723,12 @@
             }
           }
 
-          saveRodsToStorage();
+          if (typeof localStorage !== 'undefined') {
+            try { localStorage.setItem(STORAGE_KEY, JSON.stringify(rods)); } catch (_) {}
+          }
         }
 
-        // 3. Remove cut log & sync everything
-        cutLogs = cutLogs.filter(l => l.id !== logId);
-        selectedCutLogIds.delete(logId);
+        // 3. Persist cutLogs & atomically sync BOTH stock and logs together
         saveCutLogsToStorage(true);
         updateCutLogsBadge();
         updateDashboard();
@@ -3725,7 +3740,7 @@
           detail: { rods: rods, cutLogs: cutLogs, railStock: currentRailStock, replaceCutLogs: true }
         }));
 
-        showToast(`Cut reverted! Restored ${unitsToRestore} unit(s) of ${origLabel} to stock.`, 'success');
+        showToast(`Cut reverted! Restored ${unitsToRestore} unit(s) of ${origLabel} to stock & removed from cut logs.`, 'success');
       }
     );
   }
@@ -3739,6 +3754,8 @@
       'Delete Cut Log Entry?',
       `Are you sure you want to delete the cut history entry for "${rodName}"? This record will be permanently removed.`,
       () => {
+        recentlyDeletedCutLogIds.add(String(logId));
+        setTimeout(() => recentlyDeletedCutLogIds.delete(String(logId)), 60000);
         cutLogs = cutLogs.filter(l => l.id !== logId);
         selectedCutLogIds.delete(logId);
         saveCutLogsToStorage(true);
@@ -6146,16 +6163,18 @@
     }
   };
   window.getVanillaCutLogs = () => cutLogs;
-  window.setVanillaCutLogs = (newLogs) => {
+  window.setVanillaCutLogs = (newLogs, replaceMode = false) => {
     if (Array.isArray(newLogs)) {
       const logMap = new Map();
-      cutLogs.forEach(l => {
-        if (l && l.id && Number(l.diameterMm) !== 300) {
-          logMap.set(String(l.id), l);
-        }
-      });
+      if (!replaceMode) {
+        cutLogs.forEach(l => {
+          if (l && l.id && Number(l.diameterMm) !== 300 && !recentlyDeletedCutLogIds.has(String(l.id))) {
+            logMap.set(String(l.id), l);
+          }
+        });
+      }
       newLogs.forEach(l => {
-        if (l && l.id && Number(l.diameterMm) !== 300) {
+        if (l && l.id && Number(l.diameterMm) !== 300 && !recentlyDeletedCutLogIds.has(String(l.id))) {
           logMap.set(String(l.id), l);
         }
       });
@@ -6168,7 +6187,7 @@
   };
   window.refreshCutLogsData = (newLogs) => {
     if (Array.isArray(newLogs)) {
-      window.setVanillaCutLogs(newLogs);
+      window.setVanillaCutLogs(newLogs, true);
     }
   };
   window.isGuidedRailLog = isGuidedRailLog;

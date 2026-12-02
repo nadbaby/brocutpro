@@ -856,7 +856,8 @@ export default function Home() {
 
       if (db) {
         try {
-          await setDoc(doc(db, 'inventory', 'main'), payload, { merge: true });
+          const { replaceCutLogs: _omit, ...firestorePayload } = payload;
+          await setDoc(doc(db, 'inventory', 'main'), firestorePayload, { merge: true });
           setFirebaseStatus('connected');
         } catch { }
       }
@@ -6078,7 +6079,7 @@ export default function Home() {
 
       {/* We load the script with afterInteractive strategy and trigger initialization on load */}
       <Script
-        src="/script.js?v=138"
+        src="/script.js?v=139"
         strategy="afterInteractive"
         onLoad={() => {
           if (window.initVanillaApp) {
@@ -6088,7 +6089,7 @@ export default function Home() {
       />
       {/* Guided Rail Module */}
       <Script
-        src="/guided-rail.js?v=138"
+        src="/guided-rail.js?v=139"
         strategy="afterInteractive"
         onLoad={() => {
           if (window.initGuidedRail) {
