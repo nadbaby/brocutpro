@@ -2847,11 +2847,14 @@
         const res = await fetch('/api/guided-rail/stock', {
           method: 'POST',
           headers: { 'Content-Type': 'application/json' },
-          body: JSON.stringify({ items }),
+          body: JSON.stringify({ items, fileName: file.name || '' }),
         });
         const data = await res.json();
         if (data.success) {
           await _loadRailStock(true);
+          if (data.importLog && typeof window !== 'undefined') {
+            window.dispatchEvent(new CustomEvent('rodsync-import-logs-updated', { detail: data.importLog }));
+          }
           const detail = [];
           if (data.count > 0) detail.push(`${data.count} new rail bar(s)`);
           if (data.mergedCount > 0) detail.push(`${data.mergedCount} existing rail bar(s) updated`);

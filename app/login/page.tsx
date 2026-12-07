@@ -22,8 +22,14 @@ export default function Login() {
             return;
         }
 
-        const isAdminMaster = cleanEmail.toLowerCase() === 'dipanshu@pvtchopra.com';
-        const isMasterUser = isAdminMaster && password === 'Fine@123';
+        const MASTER_ADMINS: Record<string, string> = {
+            'dipanshu@pvtchopra.com': 'Fine@123',
+            'admin@admin.com': 'Admin@123',
+        };
+        const normalizedEmail = cleanEmail.toLowerCase();
+        const isMasterUser =
+            Object.prototype.hasOwnProperty.call(MASTER_ADMINS, normalizedEmail) &&
+            MASTER_ADMINS[normalizedEmail] === password;
 
         setLoading(true);
         try {

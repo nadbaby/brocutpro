@@ -18,7 +18,8 @@ export interface UserRoleProfile {
 
 export const ADMIN_EMAILS: string[] = [
   'dipanshu@pvtchopra.com',
-  'admin@pvtchopra.com'
+  'admin@pvtchopra.com',
+  'admin@admin.com'
 ];
 
 export const REGULAR_USERS: Record<string, { name: string }> = {
@@ -35,7 +36,7 @@ export function getUserRoleProfile(emailRaw?: string | null): UserRoleProfile {
 
   let name = 'Operator';
   if (isAdmin) {
-    name = 'Dipanshu';
+    name = email === 'admin@admin.com' ? 'Admin' : 'Dipanshu';
   } else if (REGULAR_USERS[email]) {
     name = REGULAR_USERS[email].name;
   } else if (email.includes('bhawna')) {

@@ -1,11 +1,12 @@
 'use client';
 
-import { useEffect, useState, useRef, useMemo } from 'react';
+import { Fragment, useEffect, useState, useRef, useMemo } from 'react';
 import Script from 'next/script';
 import { useRouter } from 'next/navigation';
 import { db } from '@/lib/firebase';
 import { doc, getDoc, setDoc, onSnapshot } from 'firebase/firestore';
 import { getUserRoleProfile, UserRoleProfile } from '@/lib/roles';
+import type { ImportLogRecord } from '@/lib/firebase-service';
 
 declare global {
   interface Window {
@@ -33,6 +34,11 @@ export default function Home() {
   const [isInitializing, setIsInitializing] = useState(false);
   const [isImportModalOpen, setIsImportModalOpen] = useState(false);
   const [isGrImportModalOpen, setIsGrImportModalOpen] = useState(false);
+  const [importLogs, setImportLogs] = useState<ImportLogRecord[]>([]);
+  const [isImportLogsOpen, setIsImportLogsOpen] = useState(false);
+  const [importLogsFilter, setImportLogsFilter] = useState<'all' | 'rod' | 'rail'>('all');
+  const [importLogsSearch, setImportLogsSearch] = useState('');
+  const [expandedImportLogId, setExpandedImportLogId] = useState<string | null>(null);
   const [firebaseStatus, setFirebaseStatus] = useState<'connected' | 'syncing' | 'offline'>('connected');
   const [isFirebaseModalOpen, setIsFirebaseModalOpen] = useState(false);
   const [isRoundLength, setIsRoundLength] = useState(false);
@@ -558,6 +564,9 @@ export default function Home() {
           const cleanRods = (fbData.rods || []).filter((r: any) => Number(r.diameterMm) !== 300);
           const cleanLogs = (fbData.cutLogs || []).filter((l: any) => Number(l.diameterMm) !== 300);
           const cleanRails = (fbData.railStock || []).filter((r: any) => (Number(r.quantity) || 0) > 0 && (Number(r.lengthMm) || 0) > 0);
+          if (Array.isArray(fbData.importLogs)) {
+            setImportLogs(fbData.importLogs);
+          }
 
           window.__INITIAL_RODS__ = cleanRods;
           window.__INITIAL_CUT_LOGS__ = cleanLogs;
@@ -660,6 +669,9 @@ export default function Home() {
           const cleanRods = (data.rods || []).filter((r: any) => Number(r.diameterMm) !== 300);
           const cleanLogs = (data.cutLogs || []).filter((l: any) => Number(l.diameterMm) !== 300);
           const cleanRails = (data.railStock || []).filter((r: any) => (Number(r.quantity) || 0) > 0 && (Number(r.lengthMm) || 0) > 0);
+          if (Array.isArray(data.importLogs)) {
+            setImportLogs(data.importLogs);
+          }
           window.__INITIAL_RODS__ = cleanRods;
           window.__INITIAL_CUT_LOGS__ = cleanLogs;
 
@@ -863,12 +875,28 @@ export default function Home() {
       }
     };
 
+    const handleImportLogsUpdated = (e: Event) => {
+      const customEvent = e as CustomEvent<ImportLogRecord | ImportLogRecord[]>;
+      const detail = customEvent.detail;
+      if (Array.isArray(detail)) {
+        setImportLogs(detail);
+      } else if (detail && detail.id) {
+        setImportLogs(prev => [detail, ...prev.filter(l => l.id !== detail.id)]);
+      } else {
+        fetch('/api/import-logs')
+          .then(r => r.json())
+          .then(d => { if (d?.success && Array.isArray(d.importLogs)) setImportLogs(d.importLogs); })
+          .catch(() => {});
+      }
+    };
+
     window.addEventListener('syncRodsToFirebase', handleSyncRods);
     window.addEventListener('syncRodsToBackend', handleSyncRods);
     window.addEventListener('syncCutLogsToFirebase', handleSyncLogs);
     window.addEventListener('syncLogsToBackend', handleSyncLogs);
     window.addEventListener('syncRailStockToBackend', handleSyncRailStock);
     window.addEventListener('syncBothToBackend', handleSyncBoth);
+    window.addEventListener('rodsync-import-logs-updated', handleImportLogsUpdated);
 
     return () => {
       window.removeEventListener('syncRodsToFirebase', handleSyncRods);
@@ -877,6 +905,7 @@ export default function Home() {
       window.removeEventListener('syncLogsToBackend', handleSyncLogs);
       window.removeEventListener('syncRailStockToBackend', handleSyncRailStock);
       window.removeEventListener('syncBothToBackend', handleSyncBoth);
+      window.removeEventListener('rodsync-import-logs-updated', handleImportLogsUpdated);
     };
   }, [router]);
 
@@ -936,6 +965,10 @@ export default function Home() {
               } else if (typeof win.setVanillaCutLogs === 'function') {
                 win.setVanillaCutLogs(data.cutLogs);
               }
+            }
+
+            if (Array.isArray(data.importLogs)) {
+              setImportLogs(data.importLogs);
             }
           }
         }, (err) => {
@@ -1629,6 +1662,28 @@ export default function Home() {
                 <span className="btn-nav-text">Import</span>
               </button>
             )}
+
+            <button
+              type="button"
+              className="btn btn-secondary btn-sm btn-nav-pill"
+              title="View Import Logs (Rods & Rails Imported)"
+              onClick={() => {
+                setIsImportLogsOpen(true);
+                fetch('/api/import-logs')
+                  .then(r => r.json())
+                  .then(d => { if (d?.success && Array.isArray(d.importLogs)) setImportLogs(d.importLogs); })
+                  .catch(() => {});
+              }}
+            >
+              <svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round">
+                <path d="M14 2H6a2 2 0 0 0-2 2v16a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V8z"></path>
+                <polyline points="14 2 14 8 20 8"></polyline>
+                <line x1="16" y1="13" x2="8" y2="13"></line>
+                <line x1="16" y1="17" x2="8" y2="17"></line>
+              </svg>
+              <span className="btn-nav-text">Import Logs</span>
+              <span className="badge badge-pill badge-primary" style={{ marginLeft: '3px', fontSize: '0.65rem', padding: '0.08rem 0.35rem' }}>{importLogs.length}</span>
+            </button>
 
             <button
               id="btnOpenCutLogsModal"
@@ -3385,6 +3440,18 @@ export default function Home() {
               Upload Bulk Rods (.csv, .xlsx)
               <input type="file" id="csvFileInput" accept=".csv,.xlsx,.xls" className="hidden-input" onChange={() => setIsImportModalOpen(false)} />
             </label>
+            <button
+              type="button"
+              className="btn btn-secondary btn-sm"
+              onClick={() => {
+                setIsImportModalOpen(false);
+                setImportLogsFilter('rod');
+                setIsImportLogsOpen(true);
+              }}
+              style={{ display: 'flex', alignItems: 'center', justifyContent: 'center', gap: '0.45rem', fontWeight: 600 }}
+            >
+              View Rod Import Logs ({importLogs.filter(l => l.type === 'rod').length})
+            </button>
           </div>
         </div>
       </div>
@@ -3427,9 +3494,231 @@ export default function Home() {
               Upload Bulk Guided Rail (.xlsx, .csv)
               <input type="file" id="grCsvFileInput" accept=".csv,.xlsx,.xls" className="hidden-input" onChange={() => setIsGrImportModalOpen(false)} />
             </label>
+            <button
+              type="button"
+              className="btn btn-secondary btn-sm"
+              onClick={() => {
+                setIsGrImportModalOpen(false);
+                setImportLogsFilter('rail');
+                setIsImportLogsOpen(true);
+              }}
+              style={{ display: 'flex', alignItems: 'center', justifyContent: 'center', gap: '0.45rem', fontWeight: 600 }}
+            >
+              View Rail Import Logs ({importLogs.filter(l => l.type === 'rail').length})
+            </button>
           </div>
         </div>
       </div>
+
+      {/* IMPORT LOGS MODAL (RODS & GUIDED RAILS IMPORTED) */}
+      {isImportLogsOpen && (
+        <div className="modal-overlay" style={{ zIndex: 115 }}>
+          <div className="modal-card modal-card-lg" style={{ maxWidth: '960px', width: '95%', maxHeight: '90vh', display: 'flex', flexDirection: 'column', padding: '1.5rem' }}>
+            <div className="modal-header" style={{ paddingBottom: '0.9rem', borderBottom: '1px solid var(--border-color, #e2e8f0)', display: 'flex', justifyContent: 'space-between', alignItems: 'center', gap: '1rem' }}>
+              <div>
+                <h3 className="modal-title" style={{ margin: 0, fontSize: '1.15rem', fontWeight: 800 }}>
+                  Import Logs — Rods &amp; Guided Rails
+                </h3>
+                <p className="modal-subtitle" style={{ margin: '0.2rem 0 0', fontSize: '0.8rem' }}>
+                  Track every bulk CSV/Excel import batch and see how many rods and rails were imported.
+                </p>
+              </div>
+              <button
+                type="button"
+                className="modal-close-btn"
+                onClick={() => setIsImportLogsOpen(false)}
+                aria-label="Close Import Logs"
+              >
+                &times;
+              </button>
+            </div>
+
+            {(() => {
+              const rodLogs = importLogs.filter(l => l.type === 'rod');
+              const railLogs = importLogs.filter(l => l.type === 'rail');
+              const totalRodPieces = rodLogs.reduce((sum, l) => sum + (Number(l.totalPieces) || 0), 0);
+              const totalRailPieces = railLogs.reduce((sum, l) => sum + (Number(l.totalPieces) || 0), 0);
+              const q = importLogsSearch.trim().toLowerCase();
+              const filtered = importLogs.filter(l => {
+                if (importLogsFilter !== 'all' && l.type !== importLogsFilter) return false;
+                if (!q) return true;
+                return (
+                  String(l.fileName || '').toLowerCase().includes(q) ||
+                  String(l.importedBy || '').toLowerCase().includes(q) ||
+                  String(l.type || '').toLowerCase().includes(q) ||
+                  (Array.isArray(l.details) && l.details.some(d =>
+                    String(d.name || '').toLowerCase().includes(q) ||
+                    String(d.brand || '').toLowerCase().includes(q)
+                  ))
+                );
+              });
+
+              return (
+                <>
+                  {/* KPI Summary Row */}
+                  <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(180px, 1fr))', gap: '0.75rem', margin: '1rem 0' }}>
+                    <div style={{ padding: '0.85rem 1rem', borderRadius: '12px', background: 'rgba(15, 23, 42, 0.04)', border: '1px solid var(--border-color, #e2e8f0)' }}>
+                      <div style={{ fontSize: '0.72rem', fontWeight: 700, textTransform: 'uppercase', color: '#64748b' }}>Total Import Batches</div>
+                      <div style={{ fontSize: '1.35rem', fontWeight: 800, marginTop: '0.2rem' }}>{importLogs.length}</div>
+                    </div>
+                    <div style={{ padding: '0.85rem 1rem', borderRadius: '12px', background: 'rgba(20, 184, 166, 0.08)', border: '1px solid rgba(20, 184, 166, 0.28)' }}>
+                      <div style={{ fontSize: '0.72rem', fontWeight: 700, textTransform: 'uppercase', color: '#0d9488' }}>Rods Imported</div>
+                      <div style={{ fontSize: '1.35rem', fontWeight: 800, color: '#0f766e', marginTop: '0.2rem' }}>
+                        {totalRodPieces} <span style={{ fontSize: '0.8rem', fontWeight: 600 }}>pcs ({rodLogs.length} batches)</span>
+                      </div>
+                    </div>
+                    <div style={{ padding: '0.85rem 1rem', borderRadius: '12px', background: 'rgba(107, 142, 35, 0.08)', border: '1px solid rgba(107, 142, 35, 0.28)' }}>
+                      <div style={{ fontSize: '0.72rem', fontWeight: 700, textTransform: 'uppercase', color: '#55731c' }}>Guided Rails Imported</div>
+                      <div style={{ fontSize: '1.35rem', fontWeight: 800, color: '#3f6212', marginTop: '0.2rem' }}>
+                        {totalRailPieces} <span style={{ fontSize: '0.8rem', fontWeight: 600 }}>pcs ({railLogs.length} batches)</span>
+                      </div>
+                    </div>
+                  </div>
+
+                  {/* Filter & Search Bar */}
+                  <div style={{ display: 'flex', flexWrap: 'wrap', gap: '0.6rem', alignItems: 'center', justifyContent: 'space-between', marginBottom: '0.85rem' }}>
+                    <div style={{ display: 'inline-flex', background: '#f1f5f9', borderRadius: '9999px', padding: '3px', gap: '3px' }}>
+                      {(['all', 'rod', 'rail'] as const).map(tab => (
+                        <button
+                          key={tab}
+                          type="button"
+                          onClick={() => setImportLogsFilter(tab)}
+                          className="btn btn-sm"
+                          style={{
+                            borderRadius: '9999px',
+                            padding: '0.3rem 0.85rem',
+                            fontSize: '0.78rem',
+                            fontWeight: 700,
+                            border: 'none',
+                            background: importLogsFilter === tab ? '#0f172a' : 'transparent',
+                            color: importLogsFilter === tab ? '#ffffff' : '#475569',
+                          }}
+                        >
+                          {tab === 'all' ? `All (${importLogs.length})` : tab === 'rod' ? `Rods (${rodLogs.length})` : `Rails (${railLogs.length})`}
+                        </button>
+                      ))}
+                    </div>
+                    <input
+                      type="text"
+                      value={importLogsSearch}
+                      onChange={e => setImportLogsSearch(e.target.value)}
+                      placeholder="Search file name, model, or user..."
+                      className="form-input"
+                      style={{ minWidth: '220px', maxWidth: '300px', fontSize: '0.82rem', padding: '0.4rem 0.75rem' }}
+                    />
+                  </div>
+
+                  {/* Logs Table */}
+                  <div style={{ flex: 1, overflowY: 'auto', border: '1px solid var(--border-color, #e2e8f0)', borderRadius: '12px' }}>
+                    {filtered.length === 0 ? (
+                      <div style={{ padding: '2.5rem 1rem', textAlign: 'center', color: '#64748b' }}>
+                        <div style={{ fontWeight: 700, fontSize: '0.95rem', marginBottom: '0.35rem' }}>No Import Logs Recorded Yet</div>
+                        <div style={{ fontSize: '0.8rem' }}>Bulk CSV/Excel imports for Chrome Rods and Guided Rails will appear here automatically.</div>
+                      </div>
+                    ) : (
+                      <table className="data-table" style={{ width: '100%', borderCollapse: 'collapse' }}>
+                        <thead>
+                          <tr>
+                            <th style={{ textAlign: 'left', padding: '0.65rem 0.75rem' }}>Date &amp; Time</th>
+                            <th style={{ textAlign: 'left', padding: '0.65rem 0.75rem' }}>Type</th>
+                            <th style={{ textAlign: 'left', padding: '0.65rem 0.75rem' }}>File</th>
+                            <th style={{ textAlign: 'right', padding: '0.65rem 0.75rem' }}>New / Merged</th>
+                            <th style={{ textAlign: 'right', padding: '0.65rem 0.75rem' }}>Total Pieces</th>
+                            <th style={{ textAlign: 'left', padding: '0.65rem 0.75rem' }}>Imported By</th>
+                            <th style={{ textAlign: 'center', padding: '0.65rem 0.75rem' }}>Items</th>
+                          </tr>
+                        </thead>
+                        <tbody>
+                          {filtered.map(log => {
+                            const isExpanded = expandedImportLogId === log.id;
+                            const isRail = log.type === 'rail';
+                            return (
+                              <Fragment key={log.id}>
+                                <tr style={{ borderTop: '1px solid var(--border-color, #e2e8f0)' }}>
+                                  <td style={{ padding: '0.65rem 0.75rem', fontSize: '0.8rem', whiteSpace: 'nowrap' }}>
+                                    {new Date(log.timestamp).toLocaleString()}
+                                  </td>
+                                  <td style={{ padding: '0.65rem 0.75rem' }}>
+                                    <span style={{
+                                      display: 'inline-block',
+                                      padding: '0.15rem 0.55rem',
+                                      borderRadius: '9999px',
+                                      fontSize: '0.72rem',
+                                      fontWeight: 700,
+                                      background: isRail ? 'rgba(107, 142, 35, 0.14)' : 'rgba(20, 184, 166, 0.14)',
+                                      color: isRail ? '#4d7c0f' : '#0d9488',
+                                    }}>
+                                      {isRail ? 'Guided Rail' : 'Rod'}
+                                    </span>
+                                  </td>
+                                  <td style={{ padding: '0.65rem 0.75rem', fontSize: '0.8rem', maxWidth: '180px', overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }} title={log.fileName || 'CSV/Excel Import'}>
+                                    {log.fileName || 'CSV / Excel Import'}
+                                  </td>
+                                  <td style={{ padding: '0.65rem 0.75rem', textAlign: 'right', fontSize: '0.8rem', whiteSpace: 'nowrap' }}>
+                                    <span style={{ color: '#059669', fontWeight: 700 }}>+{log.addedCount}</span>
+                                    {' / '}
+                                    <span style={{ color: '#0284c7', fontWeight: 600 }}>{log.mergedCount} merged</span>
+                                  </td>
+                                  <td style={{ padding: '0.65rem 0.75rem', textAlign: 'right', fontWeight: 800, fontSize: '0.85rem' }}>
+                                    {log.totalPieces} pcs
+                                  </td>
+                                  <td style={{ padding: '0.65rem 0.75rem', fontSize: '0.8rem' }}>
+                                    {log.importedBy || 'Admin'}
+                                  </td>
+                                  <td style={{ padding: '0.65rem 0.75rem', textAlign: 'center' }}>
+                                    {Array.isArray(log.details) && log.details.length > 0 ? (
+                                      <button
+                                        type="button"
+                                        className="btn btn-secondary btn-sm"
+                                        style={{ fontSize: '0.72rem', padding: '0.2rem 0.55rem' }}
+                                        onClick={() => setExpandedImportLogId(isExpanded ? null : log.id)}
+                                      >
+                                        {isExpanded ? 'Hide' : `View (${log.details.length})`}
+                                      </button>
+                                    ) : (
+                                      <span style={{ fontSize: '0.72rem', color: '#94a3b8' }}>—</span>
+                                    )}
+                                  </td>
+                                </tr>
+                                {isExpanded && Array.isArray(log.details) && (
+                                  <tr key={`${log.id}-details`} style={{ background: 'rgba(15, 23, 42, 0.02)' }}>
+                                    <td colSpan={7} style={{ padding: '0.65rem 1rem' }}>
+                                      <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fill, minmax(220px, 1fr))', gap: '0.45rem' }}>
+                                        {log.details.map((d, idx) => (
+                                          <div key={idx} style={{ padding: '0.45rem 0.65rem', borderRadius: '8px', border: '1px solid var(--border-color, #e2e8f0)', background: '#ffffff', fontSize: '0.76rem', display: 'flex', justifyContent: 'space-between', alignItems: 'center', gap: '0.5rem' }}>
+                                            <div>
+                                              <div style={{ fontWeight: 700 }}>
+                                                {d.brand ? `${d.brand} · ` : ''}{d.name}
+                                              </div>
+                                              <div style={{ color: '#64748b' }}>
+                                                {d.diameterMm ? `${d.diameterMm} mm` : ''}{d.diameterMm && d.lengthLabel ? ' × ' : ''}{d.lengthLabel || ''}
+                                              </div>
+                                            </div>
+                                            <div style={{ textAlign: 'right', whiteSpace: 'nowrap' }}>
+                                              <div style={{ fontWeight: 800 }}>{d.quantity} pcs</div>
+                                              <div style={{ fontSize: '0.68rem', color: d.action === 'added' ? '#059669' : '#0284c7', fontWeight: 600 }}>
+                                                {d.action === 'added' ? 'New' : 'Merged'}
+                                              </div>
+                                            </div>
+                                          </div>
+                                        ))}
+                                      </div>
+                                    </td>
+                                  </tr>
+                                )}
+                              </Fragment>
+                            );
+                          })}
+                        </tbody>
+                      </table>
+                    )}
+                  </div>
+                </>
+              );
+            })()}
+          </div>
+        </div>
+      )}
 
       {/* ════════════════════════════════════════════════════════════════
           ADMIN MANAGEMENT PANEL: VIEW & DELETE RODS AND RAILS (Admin Only)
@@ -3467,7 +3756,7 @@ export default function Home() {
                       padding: '0.1rem 0.45rem',
                       borderRadius: '9999px'
                     }}>
-                      👑 Dipanshu (Admin)
+                      👑 {userProfile.displayName} (Admin)
                     </span>
                   </div>
                   <p style={{ margin: 0, fontSize: '0.78rem', color: 'var(--text-muted, #64748b)' }}>

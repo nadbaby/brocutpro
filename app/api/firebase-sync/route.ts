@@ -10,6 +10,7 @@ export async function GET() {
       railStock: data.railStock,
       railModels: data.railModels,
       cutLogs: data.cutLogs,
+      importLogs: data.importLogs,
       categories: data.categories,
       fromFirebase: data.fromFirebase,
       projectId: process.env.NEXT_PUBLIC_FIREBASE_PROJECT_ID || "cutvutpro",
@@ -29,6 +30,7 @@ export async function POST(req: Request) {
       railStock: body.railStock,
       railModels: body.railModels,
       cutLogs: body.cutLogs,
+      importLogs: body.importLogs,
       categories: body.categories,
       replaceCutLogs: Boolean(body.replaceCutLogs)
     });

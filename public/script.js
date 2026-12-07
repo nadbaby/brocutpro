@@ -4043,7 +4043,7 @@
 
       // Created By
       const creatorName = escapeHtml(log.createdBy || log.assignBy || 'Dipanshu');
-      const isCreatorAdmin = creatorName.toLowerCase() === 'dipanshu' || (log.userRole && log.userRole === 'admin');
+      const isCreatorAdmin = creatorName.toLowerCase() === 'dipanshu' || creatorName.toLowerCase() === 'admin' || (log.userRole && log.userRole === 'admin');
       const creatorRole = isCreatorAdmin ? 'Admin' : 'Operator';
       const creatorInitial = (creatorName.charAt(0) || 'D').toUpperCase();
 
@@ -4989,7 +4989,7 @@
     const file = e.target.files && e.target.files[0];
     if (!file) return;
 
-    function processText(text) {
+    function processText(text, fileName) {
       try {
         const result = parseAndImportCsv(text);
         if (result && (result.addedCount > 0 || result.mergedCount > 0)) {
@@ -4999,6 +4999,28 @@
           if (result.addedCount > 0) detail.push(`${result.addedCount} new stock bar(s)`);
           if (result.mergedCount > 0) detail.push(`${result.mergedCount} existing bar(s) updated`);
           showToast(`Successfully imported & organized: ${detail.join(', ')}!`, 'success');
+
+          // Record import log to server/Firebase
+          fetch('/api/import-logs', {
+            method: 'POST',
+            headers: { 'Content-Type': 'application/json' },
+            body: JSON.stringify({
+              type: 'rod',
+              fileName: fileName || '',
+              addedCount: result.addedCount,
+              mergedCount: result.mergedCount,
+              totalEntries: result.addedCount + result.mergedCount,
+              totalPieces: result.totalPieces || 0,
+              details: result.details || []
+            })
+          })
+            .then(r => r.json())
+            .then(logRes => {
+              if (logRes && logRes.success && typeof window !== 'undefined') {
+                window.dispatchEvent(new CustomEvent('rodsync-import-logs-updated', { detail: logRes.importLogs || logRes.importLog }));
+              }
+            })
+            .catch(err => console.warn('Import log save error:', err));
         } else {
           showToast('No valid rod records found in file. Please use the template format.', 'warning');
         }
@@ -5021,7 +5043,7 @@
           const firstSheetName = workbook.SheetNames[0];
           const worksheet = workbook.Sheets[firstSheetName];
           const csvText = window.XLSX.utils.sheet_to_csv(worksheet);
-          processText(csvText);
+          processText(csvText, file.name);
         } catch (err) {
           showToast('Error reading Excel spreadsheet: ' + err.message, 'danger');
           if (csvFileInput) csvFileInput.value = '';
@@ -5031,7 +5053,7 @@
     } else {
       const reader = new FileReader();
       reader.onload = function (evt) {
-        processText(evt.target.result);
+        processText(evt.target.result, file.name);
       };
       reader.onerror = function (err) {
         showToast('Error reading file: ' + err.message, 'danger');
@@ -5097,6 +5119,8 @@
 
     let addedCount = 0;
     let mergedCount = 0;
+    let totalPieces = 0;
+    const details = [];
     const newSubcategoriesFound = new Set();
 
     for (let i = headerRowIndex + 1; i < rawLines.length; i++) {
@@ -5132,6 +5156,14 @@
         // Auto-arrange: consolidate pieces into existing inventory bar
         existing.quantity = (Number(existing.quantity) || 0) + quantity;
         mergedCount++;
+        totalPieces += quantity;
+        details.push({
+          name,
+          diameterMm,
+          lengthLabel: `${lengthVal} in`,
+          quantity,
+          action: 'merged'
+        });
       } else {
         const diaSkuPart = String(diameterMm).replace(/[^a-zA-Z0-9]/g, 'X').toUpperCase();
         const sku = (skuIdx >= 0 && parts[skuIdx] ? parts[skuIdx] : `ROD-${diaSkuPart}MM-${Math.round(lengthVal)}IN`).trim();
@@ -5150,6 +5182,14 @@
           createdAt: Date.now()
         });
         addedCount++;
+        totalPieces += quantity;
+        details.push({
+          name,
+          diameterMm,
+          lengthLabel: `${lengthVal} in`,
+          quantity,
+          action: 'added'
+        });
       }
     }
 
@@ -5187,7 +5227,7 @@
       }
     }
 
-    return { addedCount, mergedCount };
+    return { addedCount, mergedCount, totalPieces, details };
   }
 
   function parseCsvRow(rowText) {

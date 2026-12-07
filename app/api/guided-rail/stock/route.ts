@@ -2,7 +2,7 @@ import { NextResponse } from 'next/server';
 import { cookies } from 'next/headers';
 import { readFileSync, writeFileSync, existsSync, mkdirSync } from 'fs';
 import { join } from 'path';
-import { getFirebaseInventory, saveFirebaseInventory, GuidedRailStockRecord } from '@/lib/firebase-service';
+import { getFirebaseInventory, saveFirebaseInventory, GuidedRailStockRecord, ImportLogRecord, ImportLogItemDetail } from '@/lib/firebase-service';
 import { getUserRoleProfile } from '@/lib/roles';
 
 export interface GuidedRailStockItem {
@@ -179,6 +179,8 @@ export async function POST(req: Request) {
     if (Array.isArray(body.items)) {
       let importedCount = 0;
       let mergedCount = 0;
+      let totalPieces = 0;
+      const details: ImportLogItemDetail[] = [];
 
       for (const item of body.items) {
         let cleanModel = String(item.modelName || '').trim().toUpperCase().replace(/\s+/g, '');
@@ -208,6 +210,15 @@ export async function POST(req: Request) {
           stock[existingIdx].updatedAt = now;
           if (item.notes) stock[existingIdx].notes = item.notes;
           mergedCount++;
+          totalPieces += qty;
+          details.push({
+            name: cleanModel,
+            brand: cleanBrand,
+            diameterMm: railWidthMm,
+            lengthLabel: `${Math.round(len)} mm`,
+            quantity: qty,
+            action: 'merged',
+          });
         } else {
           const autoSku = item.sku || `RAIL-${cleanModel}-${Math.round(len)}MM`;
           stock.push({
@@ -226,6 +237,15 @@ export async function POST(req: Request) {
             updatedAt: now,
           });
           importedCount++;
+          totalPieces += qty;
+          details.push({
+            name: cleanModel,
+            brand: cleanBrand,
+            diameterMm: railWidthMm,
+            lengthLabel: `${Math.round(len)} mm`,
+            quantity: qty,
+            action: 'added',
+          });
         }
       }
 
@@ -240,7 +260,8 @@ export async function POST(req: Request) {
         return Number(a.lengthMm || 0) - Number(b.lengthMm || 0);
       });
 
-      // Auto-register any newly imported brands into Firebase Categories
+      let createdImportLog: ImportLogRecord | null = null;
+      // Auto-register any newly imported brands into Firebase Categories & save import log
       try {
         const inventory = await getFirebaseInventory();
         const existingCats = Array.isArray(inventory.categories?.railSubcategories) && inventory.categories.railSubcategories.length > 0
@@ -263,6 +284,22 @@ export async function POST(req: Request) {
             railSubcategories: existingCats
           };
         }
+        if (importedCount > 0 || mergedCount > 0) {
+          createdImportLog = {
+            id: `imp-rail-${Date.now()}-${Math.random().toString(36).slice(2, 7)}`,
+            timestamp: Date.now(),
+            type: 'rail',
+            fileName: body.fileName ? String(body.fileName) : undefined,
+            addedCount: importedCount,
+            mergedCount,
+            totalEntries: importedCount + mergedCount,
+            totalPieces,
+            importedBy: profile.displayName || 'Admin',
+            importedByEmail: profile.email || '',
+            details: details.slice(0, 500),
+          };
+          inventory.importLogs = [createdImportLog, ...(inventory.importLogs || [])];
+        }
         await saveFirebaseInventory(inventory);
       } catch (catErr) {
         console.warn('Auto rail category sync error:', catErr);
@@ -270,7 +307,7 @@ export async function POST(req: Request) {
 
       writeLocalStockFile(stock);
       syncStockToFirebase(stock).catch(() => {});
-      return NextResponse.json({ success: true, count: importedCount, mergedCount, stock, syncedToFirebase: true });
+      return NextResponse.json({ success: true, count: importedCount, mergedCount, totalPieces, importLog: createdImportLog, stock, syncedToFirebase: true });
     }
 
     // 2. Single item creation

@@ -77,12 +77,36 @@ export interface CutLogRecord {
   assignedBy?: string;
 }
 
+export interface ImportLogItemDetail {
+  name: string;
+  brand?: string;
+  diameterMm?: number | string;
+  lengthLabel?: string;
+  quantity: number;
+  action: 'added' | 'merged';
+}
+
+export interface ImportLogRecord {
+  id: string;
+  timestamp: number;
+  type: 'rod' | 'rail';
+  fileName?: string;
+  addedCount: number;
+  mergedCount: number;
+  totalEntries: number;
+  totalPieces: number;
+  importedBy: string;
+  importedByEmail?: string;
+  details?: ImportLogItemDetail[];
+}
+
 // ── Local Disk Persistence Helpers ───────────────────────────────────────────
 const DATA_DIR = join(process.cwd(), '.data');
 const RODS_FILE = join(DATA_DIR, 'chrome-rods.json');
 const RAILS_FILE = join(DATA_DIR, 'guided-rail-stock.json');
 const RAIL_MODELS_FILE = join(DATA_DIR, 'guided-rail-models.json');
 const CUT_LOGS_FILE = join(DATA_DIR, 'cut-logs.json');
+const IMPORT_LOGS_FILE = join(DATA_DIR, 'import-logs.json');
 const CATEGORIES_FILE = join(DATA_DIR, 'categories.json');
 
 export interface CategoryStore {
@@ -131,6 +155,7 @@ let memoryRods: RodRecord[] = readJsonFile<RodRecord[]>(RODS_FILE, []).filter(r 
 let memoryRails: GuidedRailStockRecord[] = readJsonFile<GuidedRailStockRecord[]>(RAILS_FILE, []).filter(r => (Number(r.quantity) || 0) > 0 && (Number(r.lengthMm) || 0) > 0);
 let memoryRailModels: GuidedRailModelRecord[] = readJsonFile<GuidedRailModelRecord[]>(RAIL_MODELS_FILE, []);
 let memoryLogs: CutLogRecord[] = readJsonFile<CutLogRecord[]>(CUT_LOGS_FILE, []).filter(l => Number(l.diameterMm) !== 300);
+let memoryImportLogs: ImportLogRecord[] = readJsonFile<ImportLogRecord[]>(IMPORT_LOGS_FILE, []);
 let memoryCategories: CategoryStore = readJsonFile<CategoryStore>(CATEGORIES_FILE, DEFAULT_CATEGORIES);
 
 export function loadLocalCategories(): CategoryStore {
@@ -203,6 +228,130 @@ export function saveLocalLogs(logs: CutLogRecord[]) {
   writeJsonFile(CUT_LOGS_FILE, memoryLogs);
 }
 
+export function loadLocalImportLogs(): ImportLogRecord[] {
+  if (memoryImportLogs.length === 0) {
+    memoryImportLogs = readJsonFile<ImportLogRecord[]>(IMPORT_LOGS_FILE, []);
+  }
+  return memoryImportLogs;
+}
+
+export function saveLocalImportLogs(logs: ImportLogRecord[]) {
+  memoryImportLogs = logs;
+  writeJsonFile(IMPORT_LOGS_FILE, memoryImportLogs);
+}
+
+function isOffcutOrRemnantRecord(item: { id?: unknown; sku?: unknown; notes?: unknown }): boolean {
+  const id = String(item.id || '').toLowerCase();
+  const sku = String(item.sku || '').toLowerCase();
+  const notes = String(item.notes || '').toLowerCase();
+  return (
+    id.includes('offcut') ||
+    id.includes('remnant') ||
+    sku.includes('offcut') ||
+    sku.includes('remnant') ||
+    notes.includes('offcut') ||
+    notes.includes('remnant')
+  );
+}
+
+function parseRecordTimestamp(val: unknown): number | null {
+  if (typeof val === 'number' && Number.isFinite(val) && val > 0) return val;
+  if (typeof val === 'string' && val.trim()) {
+    const parsed = Date.parse(val);
+    if (Number.isFinite(parsed) && parsed > 0) return parsed;
+  }
+  return null;
+}
+
+function synthesizeHistoricalImportLogs(
+  rods: RodRecord[],
+  railStock: GuidedRailStockRecord[],
+  existingLogs: ImportLogRecord[]
+): ImportLogRecord[] {
+  const twoMinutesMs = 2 * 60 * 1000;
+  const hasRecordedNearby = (type: 'rod' | 'rail', ts: number) =>
+    existingLogs.some(l => l.type === type && Math.abs((Number(l.timestamp) || 0) - ts) <= twoMinutesMs);
+
+  const synthesized: ImportLogRecord[] = [];
+
+  // Group historical rods by 1-minute createdAt buckets
+  const rodBuckets = new Map<number, RodRecord[]>();
+  for (const r of rods) {
+    if (isOffcutOrRemnantRecord(r)) continue;
+    const ts = parseRecordTimestamp(r.createdAt) ?? parseRecordTimestamp(r.updatedAt);
+    if (!ts) continue;
+    const bucket = Math.floor(ts / 60000) * 60000;
+    const list = rodBuckets.get(bucket) || [];
+    list.push(r);
+    rodBuckets.set(bucket, list);
+  }
+
+  rodBuckets.forEach((items, bucketTs) => {
+    const totalPieces = items.reduce((s, r) => s + (Number(r.quantity) || 0), 0);
+    if (items.length < 2 && totalPieces < 2) return;
+    if (hasRecordedNearby('rod', bucketTs)) return;
+    synthesized.push({
+      id: `hist-rod-${bucketTs}`,
+      timestamp: bucketTs,
+      type: 'rod',
+      fileName: 'Historical Rod Import',
+      addedCount: items.length,
+      mergedCount: 0,
+      totalEntries: items.length,
+      totalPieces,
+      importedBy: 'Dipanshu (Historical)',
+      details: items.slice(0, 500).map(r => ({
+        name: String(r.category || r.name || 'Chrome Rod'),
+        diameterMm: r.diameterMm,
+        lengthLabel: `${r.lengthIn || r.lengthFt || 0} in`,
+        quantity: Number(r.quantity) || 0,
+        action: 'added' as const,
+      })),
+    });
+  });
+
+  // Group historical guided rails by 1-minute createdAt buckets
+  const railBuckets = new Map<number, GuidedRailStockRecord[]>();
+  for (const s of railStock) {
+    if (isOffcutOrRemnantRecord(s)) continue;
+    const ts = parseRecordTimestamp(s.createdAt) ?? parseRecordTimestamp(s.updatedAt);
+    if (!ts) continue;
+    const bucket = Math.floor(ts / 60000) * 60000;
+    const list = railBuckets.get(bucket) || [];
+    list.push(s);
+    railBuckets.set(bucket, list);
+  }
+
+  railBuckets.forEach((items, bucketTs) => {
+    const totalPieces = items.reduce((s, r) => s + (Number(r.quantity) || 0), 0);
+    if (items.length < 2 && totalPieces < 2) return;
+    if (hasRecordedNearby('rail', bucketTs)) return;
+    synthesized.push({
+      id: `hist-rail-${bucketTs}`,
+      timestamp: bucketTs,
+      type: 'rail',
+      fileName: 'Historical Rail Import',
+      addedCount: items.length,
+      mergedCount: 0,
+      totalEntries: items.length,
+      totalPieces,
+      importedBy: 'Dipanshu (Historical)',
+      details: items.slice(0, 500).map(r => ({
+        name: String(r.modelName || 'Rail'),
+        brand: String(r.brand || r.category || ''),
+        diameterMm: r.railWidthMm,
+        lengthLabel: `${Math.round(Number(r.lengthMm) || 0)} mm`,
+        quantity: Number(r.quantity) || 0,
+        action: 'added' as const,
+      })),
+    });
+  });
+
+  return [...existingLogs, ...synthesized].sort(
+    (a, b) => (Number(b.timestamp) || 0) - (Number(a.timestamp) || 0)
+  );
+}
+
 /**
  * Fetch all inventory and logs directly from Firebase Firestore with robust local fallback.
  */
@@ -211,6 +360,7 @@ export async function getFirebaseInventory(): Promise<{
   railStock: GuidedRailStockRecord[];
   railModels: GuidedRailModelRecord[];
   cutLogs: CutLogRecord[];
+  importLogs: ImportLogRecord[];
   categories: CategoryStore;
   fromFirebase: boolean;
 }> {
@@ -219,12 +369,14 @@ export async function getFirebaseInventory(): Promise<{
   memoryRails = readJsonFile<GuidedRailStockRecord[]>(RAILS_FILE, []).filter(r => (Number(r.quantity) || 0) > 0 && (Number(r.lengthMm) || 0) > 0);
   memoryRailModels = readJsonFile<GuidedRailModelRecord[]>(RAIL_MODELS_FILE, []);
   memoryLogs = readJsonFile<CutLogRecord[]>(CUT_LOGS_FILE, []).filter(l => Number(l.diameterMm) !== 300);
+  memoryImportLogs = readJsonFile<ImportLogRecord[]>(IMPORT_LOGS_FILE, []);
   loadLocalCategories();
 
   let rods: RodRecord[] = memoryRods;
   let railStock: GuidedRailStockRecord[] = memoryRails;
   let railModels: GuidedRailModelRecord[] = memoryRailModels;
   let cutLogs: CutLogRecord[] = memoryLogs;
+  let importLogs: ImportLogRecord[] = memoryImportLogs;
   let categories: CategoryStore = memoryCategories;
   let fromFirebase = false;
 
@@ -275,6 +427,19 @@ export async function getFirebaseInventory(): Promise<{
           setDoc(mainDocRef, { cutLogs: memoryLogs, updatedAt: new Date().toISOString() }, { merge: true }).catch(() => {});
         }
       }
+      if (Array.isArray(data.importLogs)) {
+        const importMap = new Map<string, ImportLogRecord>();
+        memoryImportLogs.forEach(l => {
+          if (l && l.id) importMap.set(String(l.id), l);
+        });
+        data.importLogs.forEach((l: any) => {
+          if (l && l.id) importMap.set(String(l.id), l);
+        });
+        importLogs = Array.from(importMap.values()).sort((a, b) => (Number(b.timestamp) || 0) - (Number(a.timestamp) || 0));
+        memoryImportLogs = importLogs;
+        writeJsonFile(IMPORT_LOGS_FILE, memoryImportLogs);
+        fromFirebase = true;
+      }
       if (data.categories && (Array.isArray(data.categories.rodSubcategories) || Array.isArray(data.categories.railSubcategories))) {
         categories = saveLocalCategories({
           rodSubcategories: Array.isArray(data.categories.rodSubcategories) ? data.categories.rodSubcategories : memoryCategories.rodSubcategories,
@@ -296,6 +461,7 @@ export async function getFirebaseInventory(): Promise<{
         railStock: memoryRails,
         railModels: memoryRailModels,
         cutLogs: memoryLogs,
+        importLogs: memoryImportLogs,
         categories: memoryCategories,
         createdAt: new Date().toISOString(),
         updatedAt: new Date().toISOString(),
@@ -335,7 +501,8 @@ export async function getFirebaseInventory(): Promise<{
     writeJsonFile(RAIL_MODELS_FILE, memoryRailModels);
   }
 
-  return { rods, railStock, railModels, cutLogs, categories, fromFirebase };
+  const combinedImportLogs = synthesizeHistoricalImportLogs(rods, railStock, importLogs);
+  return { rods, railStock, railModels, cutLogs, importLogs: combinedImportLogs, categories, fromFirebase };
 }
 
 /**
@@ -346,6 +513,7 @@ export async function saveFirebaseInventory(data: {
   railStock?: GuidedRailStockRecord[];
   railModels?: GuidedRailModelRecord[];
   cutLogs?: CutLogRecord[];
+  importLogs?: ImportLogRecord[];
   categories?: CategoryStore;
   replaceCutLogs?: boolean;
 }): Promise<{ success: boolean; syncedToFirebase: boolean }> {
@@ -387,6 +555,17 @@ export async function saveFirebaseInventory(data: {
     }
     writeJsonFile(CUT_LOGS_FILE, memoryLogs);
   }
+  if (data.importLogs && Array.isArray(data.importLogs)) {
+    const importMap = new Map<string, ImportLogRecord>();
+    memoryImportLogs.forEach(l => {
+      if (l && l.id) importMap.set(String(l.id), l);
+    });
+    data.importLogs.forEach(l => {
+      if (l && l.id) importMap.set(String(l.id), l);
+    });
+    memoryImportLogs = Array.from(importMap.values()).sort((a, b) => (Number(b.timestamp) || 0) - (Number(a.timestamp) || 0));
+    writeJsonFile(IMPORT_LOGS_FILE, memoryImportLogs);
+  }
   if (data.categories) {
     saveLocalCategories(data.categories);
   }
@@ -399,6 +578,7 @@ export async function saveFirebaseInventory(data: {
     if (data.railStock !== undefined) updatePayload.railStock = memoryRails;
     if (data.railModels !== undefined) updatePayload.railModels = memoryRailModels;
     if (data.cutLogs !== undefined) updatePayload.cutLogs = memoryLogs;
+    if (data.importLogs !== undefined) updatePayload.importLogs = memoryImportLogs;
     if (data.categories !== undefined) updatePayload.categories = memoryCategories;
 
     const mainDocRef = doc(db, 'inventory', 'main');
