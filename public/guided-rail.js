@@ -3278,17 +3278,7 @@
           <span class="slip-data-value" id="displayAssignTo">${_escapeHtml(defaultAssignTo || '—')}</span>
         </div>
 
-        <div class="slip-data-row">
-          <span class="slip-data-label">Rail Model :</span>
-          <span class="slip-data-value">${_escapeHtml(model)}</span>
-        </div>
-
-        <div class="slip-data-row">
-          <span class="slip-data-label">PCC :</span>
-          <span class="slip-data-value">${pitch} mm (${(pitch / 25.4).toFixed(2)} in)</span>
-        </div>
-
-        <div class="slip-data-row">
+        <div class="slip-data-row slip-data-row-bold">
           <span class="slip-data-label">Cut Piece Length :</span>
           <span class="slip-data-value">${_escapeHtml(cutLenFormatted)}</span>
         </div>
@@ -3305,24 +3295,10 @@
         </div>
         ` : ''}
 
-        ${holes > 0 ? `
-        <div class="slip-data-row">
-          <span class="slip-data-label">Mounting Holes :</span>
-          <span class="slip-data-value">${holes} holes per rail ${qty > 1 ? `(${holes * qty} total)` : ''}</span>
-        </div>
-        ` : ''}
-
         ${remMm > 0 ? `
         <div class="slip-data-row">
           <span class="slip-data-label">Offcut Remnant :</span>
           <span class="slip-data-value">+${remMm} mm (${remIn} in) ${it.remnantAdded ? '(In Stock)' : ''}</span>
-        </div>
-        ` : ''}
-
-        ${it.reason ? `
-        <div class="slip-data-row">
-          <span class="slip-data-label">Job Ref :</span>
-          <span class="slip-data-value">${_escapeHtml(it.reason)}</span>
         </div>
         ` : ''}
       `;
@@ -3361,11 +3337,11 @@
                 <td style="font-weight: 700; vertical-align: top; padding: 4px 2px;">${idx + 1}.</td>
                 <td style="padding: 4px 2px;">
                   <div style="font-weight: 800; font-size: 0.72rem; line-height: 1.2;">${_escapeHtml(it.rodName || ('Guided Rail ' + model))}</div>
-                  ${origMm > 0 ? `<div style="font-size: 0.63rem; font-weight: normal; color: #334155; margin-top: 1px;">Source: ${origMm} mm (${(origMm / 25.4).toFixed(1)} in)</div>` : ''}
+                  ${origMm > 0 ? `<div style="font-size: 0.68rem; font-weight: 800; color: #000000; margin-top: 1px;">Source: ${origMm} mm (${(origMm / 25.4).toFixed(1)} in)</div>` : ''}
                   ${remMm > 0 ? `<div style="font-size: 0.61rem; font-weight: normal; color: #475569; margin-top: 1px;">Offcut: +${remMm} mm</div>` : ''}
                 </td>
                 <td style="text-align: center; font-weight: 800; font-size: 0.72rem; vertical-align: top; padding: 4px 2px; white-space: nowrap;">${pitch} mm</td>
-                <td style="text-align: right; font-weight: 800; font-size: 0.72rem; vertical-align: top; padding: 4px 2px; white-space: nowrap;">${cutMm} mm</td>
+                <td style="text-align: right; font-weight: 900; font-size: 0.72rem; vertical-align: top; padding: 4px 2px; white-space: nowrap;">${cutMm} mm</td>
                 <td style="text-align: right; font-weight: 800; font-size: 0.72rem; vertical-align: top; padding: 4px 2px;">${qty}</td>
               </tr>
               `;
@@ -3598,9 +3574,9 @@
       line-height: 1.25;
     }
     .slip-rod-source-length {
-      font-size: 0.7rem;
-      font-weight: normal;
-      color: #334155;
+      font-size: 0.76rem;
+      font-weight: 800;
+      color: #000000;
       margin-bottom: 7px;
       line-height: 1.3;
     }
@@ -3622,6 +3598,10 @@
       text-align: right;
       word-break: break-word;
       padding-left: 8px;
+    }
+    .slip-data-row-bold .slip-data-label,
+    .slip-data-row-bold .slip-data-value {
+      font-weight: 900;
     }
     .slip-items-table {
       width: 100%;
@@ -3766,60 +3746,10 @@
   <!-- THE RECEIPT SLIP -->
   <div class="slip-container">
     <div class="slip-company-name">FINE BEARINGS &amp; OIL SEAL STORE</div>
-    <div class="slip-disclaimer">Note: This is not an official invoice. It is a computer-generated slip for store use only.</div>
 
     <hr class="slip-divider" />
 
-    <div class="slip-meta-row">
-      <span class="slip-ref-no">Ref: ${_escapeHtml(cleanRef)}</span>
-      <span class="slip-brand-logo">BROCUTPRO</span>
-    </div>
-
     ${slipContentHtml}
-
-    <div class="slip-signs-row">
-      <span>Sign : ________</span>
-      <span>Sign : ________</span>
-    </div>
-
-    <div class="slip-date-row">
-      <span class="slip-date-label">Date &amp; Time :</span>
-      <span class="slip-date-value">${_escapeHtml(dateStr)}</span>
-    </div>
-
-    <div class="slip-barcode-area">
-      <div class="slip-barcode-title">Barcode</div>
-      <svg class="slip-barcode-svg" viewBox="0 0 132 26" preserveAspectRatio="none">
-        <rect x="2" y="0" width="3" height="26" fill="#000" />
-        <rect x="7" y="0" width="1.5" height="26" fill="#000" />
-        <rect x="10" y="0" width="1.5" height="26" fill="#000" />
-        <rect x="13" y="0" width="3" height="26" fill="#000" />
-        <rect x="18" y="0" width="4.5" height="26" fill="#000" />
-        <rect x="24" y="0" width="1.5" height="26" fill="#000" />
-        <rect x="27" y="0" width="3" height="26" fill="#000" />
-        <rect x="32" y="0" width="1.5" height="26" fill="#000" />
-        <rect x="35" y="0" width="4.5" height="26" fill="#000" />
-        <rect x="42" y="0" width="1.5" height="26" fill="#000" />
-        <rect x="45" y="0" width="3" height="26" fill="#000" />
-        <rect x="50" y="0" width="1.5" height="26" fill="#000" />
-        <rect x="53" y="0" width="4.5" height="26" fill="#000" />
-        <rect x="60" y="0" width="1.5" height="26" fill="#000" />
-        <rect x="63" y="0" width="3" height="26" fill="#000" />
-        <rect x="68" y="0" width="4.5" height="26" fill="#000" />
-        <rect x="74" y="0" width="1.5" height="26" fill="#000" />
-        <rect x="78" y="0" width="3" height="26" fill="#000" />
-        <rect x="83" y="0" width="1.5" height="26" fill="#000" />
-        <rect x="86" y="0" width="4.5" height="26" fill="#000" />
-        <rect x="93" y="0" width="3" height="26" fill="#000" />
-        <rect x="98" y="0" width="1.5" height="26" fill="#000" />
-        <rect x="101" y="0" width="4.5" height="26" fill="#000" />
-        <rect x="107" y="0" width="1.5" height="26" fill="#000" />
-        <rect x="111" y="0" width="3" height="26" fill="#000" />
-        <rect x="116" y="0" width="1.5" height="26" fill="#000" />
-        <rect x="119" y="0" width="4.5" height="26" fill="#000" />
-        <rect x="126" y="0" width="3" height="26" fill="#000" />
-      </svg>
-    </div>
   </div>
 
   <script>
