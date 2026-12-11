@@ -100,6 +100,45 @@ export interface ImportLogRecord {
   details?: ImportLogItemDetail[];
 }
 
+export interface StockAuditItem {
+  productId: string;
+  productType: 'rod' | 'rail';
+  sku: string;
+  name: string;
+  brand?: string;
+  spec: string;
+  lengthLabel: string;
+  systemStock: number;
+  actualStock: number | null;
+  difference: number;
+  remarks?: string;
+  oldStockAtApproval?: number;
+  approvedChange?: number;
+}
+
+export interface StockAuditRecord {
+  id: string;
+  title?: string;
+  status: 'draft' | 'pending_approval' | 'approved' | 'rejected';
+  auditorName: string;
+  auditorEmail?: string;
+  createdAt: number;
+  submittedAt?: number;
+  submittedBy?: string;
+  submittedByEmail?: string;
+  approvedAt?: number;
+  approvedBy?: string;
+  approvedByEmail?: string;
+  rejectedAt?: number;
+  rejectedBy?: string;
+  rejectedByEmail?: string;
+  sheetFormat?: 'xlsx' | 'csv';
+  allowedProductIds: string[];
+  overallRemarks?: string;
+  adminRemarks?: string;
+  items: StockAuditItem[];
+}
+
 // ── Local Disk Persistence Helpers ───────────────────────────────────────────
 const DATA_DIR = join(process.cwd(), '.data');
 const RODS_FILE = join(DATA_DIR, 'chrome-rods.json');
@@ -107,6 +146,7 @@ const RAILS_FILE = join(DATA_DIR, 'guided-rail-stock.json');
 const RAIL_MODELS_FILE = join(DATA_DIR, 'guided-rail-models.json');
 const CUT_LOGS_FILE = join(DATA_DIR, 'cut-logs.json');
 const IMPORT_LOGS_FILE = join(DATA_DIR, 'import-logs.json');
+const STOCK_AUDITS_FILE = join(DATA_DIR, 'stock-audits.json');
 const CATEGORIES_FILE = join(DATA_DIR, 'categories.json');
 
 export interface CategoryStore {
@@ -156,6 +196,7 @@ let memoryRails: GuidedRailStockRecord[] = readJsonFile<GuidedRailStockRecord[]>
 let memoryRailModels: GuidedRailModelRecord[] = readJsonFile<GuidedRailModelRecord[]>(RAIL_MODELS_FILE, []);
 let memoryLogs: CutLogRecord[] = readJsonFile<CutLogRecord[]>(CUT_LOGS_FILE, []).filter(l => Number(l.diameterMm) !== 300);
 let memoryImportLogs: ImportLogRecord[] = readJsonFile<ImportLogRecord[]>(IMPORT_LOGS_FILE, []);
+let memoryStockAudits: StockAuditRecord[] = readJsonFile<StockAuditRecord[]>(STOCK_AUDITS_FILE, []);
 let memoryCategories: CategoryStore = readJsonFile<CategoryStore>(CATEGORIES_FILE, DEFAULT_CATEGORIES);
 
 export function loadLocalCategories(): CategoryStore {
@@ -361,6 +402,7 @@ export async function getFirebaseInventory(): Promise<{
   railModels: GuidedRailModelRecord[];
   cutLogs: CutLogRecord[];
   importLogs: ImportLogRecord[];
+  stockAudits: StockAuditRecord[];
   categories: CategoryStore;
   fromFirebase: boolean;
 }> {
@@ -370,6 +412,7 @@ export async function getFirebaseInventory(): Promise<{
   memoryRailModels = readJsonFile<GuidedRailModelRecord[]>(RAIL_MODELS_FILE, []);
   memoryLogs = readJsonFile<CutLogRecord[]>(CUT_LOGS_FILE, []).filter(l => Number(l.diameterMm) !== 300);
   memoryImportLogs = readJsonFile<ImportLogRecord[]>(IMPORT_LOGS_FILE, []);
+  memoryStockAudits = readJsonFile<StockAuditRecord[]>(STOCK_AUDITS_FILE, []);
   loadLocalCategories();
 
   let rods: RodRecord[] = memoryRods;
@@ -377,6 +420,7 @@ export async function getFirebaseInventory(): Promise<{
   let railModels: GuidedRailModelRecord[] = memoryRailModels;
   let cutLogs: CutLogRecord[] = memoryLogs;
   let importLogs: ImportLogRecord[] = memoryImportLogs;
+  let stockAudits: StockAuditRecord[] = memoryStockAudits;
   let categories: CategoryStore = memoryCategories;
   let fromFirebase = false;
 
@@ -438,6 +482,19 @@ export async function getFirebaseInventory(): Promise<{
         importLogs = Array.from(importMap.values()).sort((a, b) => (Number(b.timestamp) || 0) - (Number(a.timestamp) || 0));
         memoryImportLogs = importLogs;
         writeJsonFile(IMPORT_LOGS_FILE, memoryImportLogs);
+        fromFirebase = true;
+      }
+      if (Array.isArray(data.stockAudits)) {
+        const auditMap = new Map<string, StockAuditRecord>();
+        memoryStockAudits.forEach(a => {
+          if (a && a.id) auditMap.set(String(a.id), a);
+        });
+        data.stockAudits.forEach((a: any) => {
+          if (a && a.id) auditMap.set(String(a.id), a);
+        });
+        stockAudits = Array.from(auditMap.values()).sort((a, b) => (Number(b.createdAt) || 0) - (Number(a.createdAt) || 0));
+        memoryStockAudits = stockAudits;
+        writeJsonFile(STOCK_AUDITS_FILE, memoryStockAudits);
         fromFirebase = true;
       }
       if (data.categories && (Array.isArray(data.categories.rodSubcategories) || Array.isArray(data.categories.railSubcategories))) {
@@ -502,7 +559,7 @@ export async function getFirebaseInventory(): Promise<{
   }
 
   const combinedImportLogs = synthesizeHistoricalImportLogs(rods, railStock, importLogs);
-  return { rods, railStock, railModels, cutLogs, importLogs: combinedImportLogs, categories, fromFirebase };
+  return { rods, railStock, railModels, cutLogs, importLogs: combinedImportLogs, stockAudits, categories, fromFirebase };
 }
 
 /**
@@ -514,6 +571,7 @@ export async function saveFirebaseInventory(data: {
   railModels?: GuidedRailModelRecord[];
   cutLogs?: CutLogRecord[];
   importLogs?: ImportLogRecord[];
+  stockAudits?: StockAuditRecord[];
   categories?: CategoryStore;
   replaceCutLogs?: boolean;
 }): Promise<{ success: boolean; syncedToFirebase: boolean }> {
@@ -566,6 +624,17 @@ export async function saveFirebaseInventory(data: {
     memoryImportLogs = Array.from(importMap.values()).sort((a, b) => (Number(b.timestamp) || 0) - (Number(a.timestamp) || 0));
     writeJsonFile(IMPORT_LOGS_FILE, memoryImportLogs);
   }
+  if (data.stockAudits && Array.isArray(data.stockAudits)) {
+    const auditMap = new Map<string, StockAuditRecord>();
+    memoryStockAudits.forEach(a => {
+      if (a && a.id) auditMap.set(String(a.id), a);
+    });
+    data.stockAudits.forEach(a => {
+      if (a && a.id) auditMap.set(String(a.id), a);
+    });
+    memoryStockAudits = Array.from(auditMap.values()).sort((a, b) => (Number(b.createdAt) || 0) - (Number(a.createdAt) || 0));
+    writeJsonFile(STOCK_AUDITS_FILE, memoryStockAudits);
+  }
   if (data.categories) {
     saveLocalCategories(data.categories);
   }
@@ -579,6 +648,7 @@ export async function saveFirebaseInventory(data: {
     if (data.railModels !== undefined) updatePayload.railModels = memoryRailModels;
     if (data.cutLogs !== undefined) updatePayload.cutLogs = memoryLogs;
     if (data.importLogs !== undefined) updatePayload.importLogs = memoryImportLogs;
+    if (data.stockAudits !== undefined) updatePayload.stockAudits = memoryStockAudits;
     if (data.categories !== undefined) updatePayload.categories = memoryCategories;
 
     const mainDocRef = doc(db, 'inventory', 'main');

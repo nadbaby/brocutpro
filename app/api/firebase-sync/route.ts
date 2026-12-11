@@ -11,6 +11,7 @@ export async function GET() {
       railModels: data.railModels,
       cutLogs: data.cutLogs,
       importLogs: data.importLogs,
+      stockAudits: data.stockAudits,
       categories: data.categories,
       fromFirebase: data.fromFirebase,
       projectId: process.env.NEXT_PUBLIC_FIREBASE_PROJECT_ID || "cutvutpro",

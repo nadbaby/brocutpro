@@ -7,6 +7,7 @@ import { db } from '@/lib/firebase';
 import { doc, getDoc, setDoc, onSnapshot } from 'firebase/firestore';
 import { getUserRoleProfile, UserRoleProfile } from '@/lib/roles';
 import type { ImportLogRecord } from '@/lib/firebase-service';
+import AuditStockModal from '@/components/AuditStockModal';
 
 declare global {
   interface Window {
@@ -36,6 +37,8 @@ export default function Home() {
   const [isGrImportModalOpen, setIsGrImportModalOpen] = useState(false);
   const [importLogs, setImportLogs] = useState<ImportLogRecord[]>([]);
   const [isImportLogsOpen, setIsImportLogsOpen] = useState(false);
+  const [isAuditStockOpen, setIsAuditStockOpen] = useState(false);
+  const [pendingAuditsCount, setPendingAuditsCount] = useState(0);
   const [importLogsFilter, setImportLogsFilter] = useState<'all' | 'rod' | 'rail'>('all');
   const [importLogsSearch, setImportLogsSearch] = useState('');
   const [expandedImportLogId, setExpandedImportLogId] = useState<string | null>(null);
@@ -567,6 +570,9 @@ export default function Home() {
           if (Array.isArray(fbData.importLogs)) {
             setImportLogs(fbData.importLogs);
           }
+          if (Array.isArray(fbData.stockAudits)) {
+            setPendingAuditsCount(fbData.stockAudits.filter((a: any) => a.status === 'pending_approval').length);
+          }
 
           window.__INITIAL_RODS__ = cleanRods;
           window.__INITIAL_CUT_LOGS__ = cleanLogs;
@@ -969,6 +975,9 @@ export default function Home() {
 
             if (Array.isArray(data.importLogs)) {
               setImportLogs(data.importLogs);
+            }
+            if (Array.isArray(data.stockAudits)) {
+              setPendingAuditsCount(data.stockAudits.filter((a: any) => a.status === 'pending_approval').length);
             }
           }
         }, (err) => {
@@ -1683,6 +1692,28 @@ export default function Home() {
               </svg>
               <span className="btn-nav-text">Import Logs</span>
               <span className="badge badge-pill badge-primary" style={{ marginLeft: '3px', fontSize: '0.65rem', padding: '0.08rem 0.35rem' }}>{importLogs.length}</span>
+            </button>
+
+            <button
+              type="button"
+              id="btnOpenAuditStock"
+              className="btn btn-secondary btn-sm btn-nav-pill"
+              title="Audit Stock: Download sheet, count physical stock, review & approve"
+              onClick={() => {
+                refreshAdminInventory();
+                setIsAuditStockOpen(true);
+              }}
+            >
+              <svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.2" strokeLinecap="round" strokeLinejoin="round">
+                <path d="M9 11l3 3L22 4"></path>
+                <path d="M21 12v7a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2h11"></path>
+              </svg>
+              <span className="btn-nav-text">Audit Stock</span>
+              {pendingAuditsCount > 0 && (
+                <span className="badge badge-pill" style={{ marginLeft: '3px', fontSize: '0.65rem', padding: '0.08rem 0.4rem', background: '#ef4444', color: '#ffffff' }}>
+                  {pendingAuditsCount}
+                </span>
+              )}
             </button>
 
             <button
@@ -6067,6 +6098,27 @@ export default function Home() {
           </div>
         </div>
       </div>
+
+      {/*  MODAL: STOCK AUDIT & RECONCILIATION  */}
+      <AuditStockModal
+        isOpen={isAuditStockOpen}
+        onClose={() => setIsAuditStockOpen(false)}
+        userProfile={userProfile}
+        rods={adminRods}
+        railStock={adminRails}
+        onAuditsCountChange={setPendingAuditsCount}
+        onInventoryUpdated={(updatedRods, updatedRails) => {
+          setAdminRods(updatedRods);
+          setAdminRails(updatedRails);
+          if (typeof window !== 'undefined') {
+            (window as any).__INITIAL_RODS__ = updatedRods;
+            (window as any).__INITIAL_RAIL_STOCK__ = updatedRails;
+            if (window.setVanillaRods) window.setVanillaRods(updatedRods);
+            if ((window as any).setGuidedRailStock) (window as any).setGuidedRailStock(updatedRails);
+            if (window.updateDashboardExternal) window.updateDashboardExternal();
+          }
+        }}
+      />
 
       {/*  MOBILE ROD QUICK ACTION SHEET (Bottom Sheet for One-Line Rows)  */}
       <div id="mobileActionSheetOverlay" className="modal-overlay hidden" role="dialog" aria-modal="true" aria-labelledby="actionSheetRodName">
